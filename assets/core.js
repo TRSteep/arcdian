@@ -1,0 +1,76 @@
+'use strict'
+// Celsius anchors keep a freezing daily high blue.
+function thermal(t){
+  const stops=[[-45,97,74,210],[-15,65,124,255],[0,65,209,255],[12,117,230,194],[22,255,212,106],[35,255,110,78],[50,218,52,93]]
+  const i=Math.max(1,stops.findIndex(s=>s[0]>=Math.min(50,t)))
+  const a=stops[i-1],b=stops[i],p=Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0])))
+  return 'rgb('+a.slice(1).map((v,j)=>Math.round(v+(b[j+1]-v)*p)).join(',')+')'
+}
+const models=['gfs_seamless','ecmwf_ifs025','icon_seamless']
+const valid=Number.isFinite
+function median(values){
+  const a=values.filter(valid).sort((a,b)=>a-b), n=a.length
+  return n ? (a[Math.floor(n/2)]+a[Math.floor((n-1)/2)])/2 : null
+}
+function direction(values){
+  const a=values.filter(valid).map(v=>v*Math.PI/180)
+  const sum=f=>a.reduce((s,x)=>s+f(x),0)
+  const x=sum(Math.cos), y=sum(Math.sin)
+  return Math.hypot(x,y)<0.01?null:(Math.atan2(y,x)*180/Math.PI+360)%360
+}
+function parse(data){
+  const h=data.hourly
+  const hours=h.time.map((time,i)=>{
+    const values=k=>models.map(m=>h[k+'_'+m]?.[i]??null)
+    const mid=k=>median(values(k))
+    const temps=values('temperature_2m'), t=median(temps)
+    const codes=values('weather_code')
+    const best=temps.map((v,i)=>({i,d:valid(v)?Math.abs(v-t):Infinity}))
+      .filter(o=>valid(codes[o.i])).sort((a,b)=>a.d-b.d)[0]
+    const code=codes.find(c=>valid(c)&&codes.filter(x=>x===c).length>=2)??codes[best?.i]??null
+    return {time,t,temps,code,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
+      humidity:mid('relative_humidity_2m'),wind:mid('wind_speed_10m'),
+      dir:direction(values('wind_direction_10m'))}
+  }).filter(h=>valid(h.t))
+  if(!hours.length)throw Error('Missing temperature')
+  return {hours,zone:data.timezone,elevation:data.elevation}
+}
+function localTime(zone,ms){
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms)
+  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]))
+  return v.year+'-'+v.month+'-'+v.day+'T'+v.hour+':'+v.minute
+}
+function station(list,city,now,elevation,t){
+  const rad=Math.PI/180
+  return list.filter(s=>s.icaoId&&[s.lat,s.lon,s.temp,s.obsTime].every(valid)).map(s=>{
+    const a=Math.sin((s.lat-city.lat)*rad/2)**2+Math.cos(city.lat*rad)*Math.cos(s.lat*rad)*Math.sin((s.lon-city.lon)*rad/2)**2
+    const km=12742*Math.asin(Math.sqrt(a)), age=(now-s.obsTime*1000)/60000
+    return {...s,km,age,score:km+age*.25}
+  }).filter(s=>s.km<=40&&s.age>=0&&s.age<=90&&Math.abs(s.temp-t)<=6&&
+    (!valid(elevation)||!valid(s.elev)||Math.abs(s.elev-elevation)<=200))
+    .sort((a,b)=>a.score-b.score)[0]
+}
+function summary(data,city,now){
+  const local=localTime(data.zone,now), key=local.slice(0,10)
+  const days=[]
+  for(let i=0;i<4;i++){
+    const date=new Date(Date.parse(key+'T12:00Z')+i*86400000).toISOString().slice(0,10)
+    const hours=data.hours.filter(h=>h.time.startsWith(date))
+    if(!hours.length)continue
+    const ts=hours.map(h=>h.t)
+    const rep=hours.find(h=>h.time.endsWith('14:00'))||hours[Math.floor(hours.length/2)]
+    days.push({date,hours,min:Math.min(...ts),max:Math.max(...ts),rep})
+  }
+  if(days[0]?.date!==key)return null
+  const today=days.shift()
+  const h=today.hours.find(h=>h.time.slice(0,13)===local.slice(0,13))
+  if(!h)return null
+  const obs=station(data.stations||[],city,now,data.elevation,h.t)
+  const weight=obs ? .65*(1-obs.km/50)*(1-obs.age/110):0
+  const t=h.t+(obs?(obs.temp-h.t)*weight:0)
+  today.min=Math.min(today.min,t)
+  today.max=Math.max(today.max,t)
+  return {today,days,h,t,obs,local}
+}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime}

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>arcdian</title><link rel="stylesheet" href="style.css">
+</head><body>
+<main id="home"></main>
+<main id="places" hidden>
+<header><button id="return">‹</button><h1></h1><select id="language" aria-label="Language"></select></header>
+<form><input type="search" maxlength="80" required><button></button></form>
+<div id="results" aria-live="polite"></div>
+<button id="locate"></button>
+<p id="hint" role="status"></p>
+<h2></h2><div id="saved"></div>
+</main>
+<script src="core.js"></script><script src="locales.js"></script><script src="app.js"></script></body></html>
