@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements LocationListener {
         c.setConnectTimeout(6000);
         c.setReadTimeout(9000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","arcdian/0.2 Android org.trsteep.pogoda");
+        c.setRequestProperty("User-Agent","Arcadian/0.3 Android org.trsteep.pogoda");
         try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
             StringBuilder b=new StringBuilder();
             String line;
@@ -90,6 +90,23 @@ public class MainActivity extends Activity implements LocationListener {
                     if(!(Math.abs(lat)<=90 && Math.abs(lon)<=180))throw new IOException();
                     String link;
                     switch(type){
+                        case "city":
+                            if(!value.matches("[0-9]{1,10}"))throw new IOException();
+                            link="https://geocoding-api.open-meteo.com/v1/get?id="+value+"&language="+lang;break;
+                        case "native":
+                            Geocoder geo=new Geocoder(MainActivity.this,Locale.forLanguageTag(lang));
+                            org.json.JSONArray matches=new org.json.JSONArray();
+                            List<Address> found=geo.getFromLocationName(value,8);
+                            if(found!=null)for(Address place:found){
+                                if(!place.hasLatitude()||!place.hasLongitude())continue;
+                                String name=place.getLocality();
+                                if(name==null)name=place.getFeatureName();
+                                if(name==null)continue;
+                                matches.put(new JSONObject().put("name",name).put("latitude",place.getLatitude())
+                                    .put("longitude",place.getLongitude()).put("admin1",place.getAdminArea())
+                                    .put("country",place.getCountryName()));
+                            }
+                            reply(id,new JSONObject().put("results",matches).toString());return;
                         case "ip": link="https://ipwho.is/?lang="+lang;break;
                         case "search": link="https://geocoding-api.open-meteo.com/v1/search?count=12&language="+lang+"&name="+URLEncoder.encode(value,"UTF-8");break;
                         case "metar":

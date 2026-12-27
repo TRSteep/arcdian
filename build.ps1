@@ -30,9 +30,9 @@ if (!(Test-Path $key)) {
 }
 try {
  $env:DUGA_KEY_PASSWORD=[IO.File]::ReadAllText($secret)
- $apk=Join-Path $root 'build/arcdian-0.2.0-beta2.apk'
+ $apk=Join-Path $root 'build/Arcadian-0.3.0-beta3.apk'
  & "$tools/apksigner.bat" sign --ks $key --ks-key-alias duga --ks-pass env:DUGA_KEY_PASSWORD --out $apk "$out/aligned.apk"; Check
  & "$tools/apksigner.bat" verify --verbose $apk; Check
  $hash=(Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
- "$hash  arcdian-0.2.0-beta2.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
+ "$hash  Arcadian-0.3.0-beta3.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
 } finally { $env:DUGA_KEY_PASSWORD=$null }

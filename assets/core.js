@@ -28,7 +28,7 @@ function parse(data){
     const best=temps.map((v,i)=>({i,d:valid(v)?Math.abs(v-t):Infinity}))
       .filter(o=>valid(codes[o.i])).sort((a,b)=>a.d-b.d)[0]
     const code=codes.find(c=>valid(c)&&codes.filter(x=>x===c).length>=2)??codes[best?.i]??null
-    return {time,t,temps,code,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
+    return {time,t,temps,code,codes,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
       humidity:mid('relative_humidity_2m'),wind:mid('wind_speed_10m'),
       dir:direction(values('wind_direction_10m'))}
   }).filter(h=>valid(h.t))

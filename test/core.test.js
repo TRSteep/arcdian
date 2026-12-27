@@ -2,6 +2,14 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const {parse,summary,direction,station,median,localTime}=require('../assets/core')
 const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
+test('retain individual weather codes even when the temperature is below freezing',()=>{
+  const data=parse({timezone:'UTC',hourly:{
+    time:['2026-12-27T17:00'],temperature_2m_icon_seamless:[-7],
+    weather_code_gfs_seamless:[51],weather_code_ecmwf_ifs025:[71],weather_code_icon_seamless:[51]
+  }})
+  assert.deepEqual(data.hours[0].codes,[51,71,51])
+  assert.equal(data.hours[0].code,51)
+})
 test('median ignores gaps and extreme model',()=>{
   assert.equal(median([1,2,40]),2)
   assert.equal(median([null,2,4]),3)

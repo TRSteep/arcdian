@@ -15,7 +15,6 @@ function translate(){
   $('input').setAttribute('aria-label',L.find)
   $('form button').textContent=L.search
   $('#locate').textContent='◎　'+L.locate
-  $('#places h2').textContent=L.favorites
 }
 translate()
 picker.onchange=()=>{
@@ -53,17 +52,28 @@ function icon(h){
     ${fog?'<path stroke="#bdd6e7" stroke-width="3" stroke-linecap="round" d="M8 49h38M18 56h39"/>':''}
     ${rain?c>=95?'<path fill="#ffcc57" d="M32 37h12L34 49h7L23 64l6-14h-6Z"/>':snow?
     [19,33,47].map(x=>`<path stroke="#d4f5ff" stroke-width="2" transform="translate(${x} 54)" d="M0-6V6M-5-3L5 3M-5 3L5-3"/>`).join(''):
+    [56,57,66,67].includes(c)?'<path fill="#94e6ff" d="M20 46Q9 61 20 61Q31 61 20 46"/><path stroke="#fff" stroke-width="2.6" d="M41 46v17M34 50l14 9M34 59l14-9"/>':
+    c<60?'<g fill="#a5ecff"><circle cx="19" cy="51" r="2.6"/><circle cx="32" cy="51" r="2.6"/><circle cx="45" cy="51" r="2.6"/><circle cx="25" cy="60" r="2.6"/><circle cx="39" cy="60" r="2.6"/></g>':
     '<path stroke="#61cfff" stroke-width="4" stroke-linecap="round" d="M22 50l-4 7M36 50l-5 10M50 50l-4 7"/>':''}
   </svg>`
 }
 function dial({today,h,t}){
-  const f=today.max===today.min ? .5 : (t-today.min)/(today.max-today.min)
-  const a=Math.PI*f
-  return `<svg class="dial" viewBox="0 0 350 198">
+  const limit=Math.max(40,Math.ceil(Math.abs(t)/10)*10)
+  const a=Math.PI*(t+limit)/(2*limit)
+  const rh=Math.max(0,Math.min(100,h.humidity))
+  const angle=Math.PI*rh/100
+  return `<svg class="dial" viewBox="-14 -19 378 246">
   <defs><linearGradient id="heat">${Array.from({length:21},(_,i)=>{
     const offset=(1-Math.cos(Math.PI*i/20))/2
-    return `<stop offset="${offset}" stop-color="${thermal(today.min+(today.max-today.min)*i/20)}"/>`
+    return `<stop offset="${offset}" stop-color="${thermal(limit*(i/10-1))}"/>`
   }).join('')}</linearGradient></defs>
+  <g fill="none" stroke-width="3.5" stroke-linecap="round">
+    <path d="M1 176A174 174 0 0 1 349 176" stroke="#ffffff30"/>
+    ${valid(h.humidity)?`<path d="M1 176A174 174 0 0 1 349 176" pathLength="100" stroke-dasharray="${rh} 101" stroke="#74e6ff"/>
+    <circle cx="${175-174*Math.cos(angle)}" cy="${176-174*Math.sin(angle)}" r="5" fill="#74e6ff" stroke="#fff" stroke-width="2"/>`:''}
+  </g>
+  <g fill="#99eaff" font-size="12" text-anchor="middle"><text x="1" y="200">0%</text><text x="349" y="200">100%</text></g>
+  <g fill="white" font-weight="600" font-size="15" text-anchor="middle"><text x="26" y="219">−${limit}°</text><text x="324" y="219">+${limit}°</text></g>
   <path d="M20 176A155 155 0 0 1 330 176" fill="none" stroke="url(#heat)" stroke-width="11" stroke-linecap="round"/>
   ${Array.from({length:31},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-90} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
   <circle cx="${175-155*Math.cos(a)}" cy="${176-155*Math.sin(a)}" r="10" fill="${thermal(t)}" stroke="white" stroke-width="4"/>
@@ -109,7 +119,7 @@ const defaults=()=>[
   ['Asia/Bangkok',L.Bangkok,13.75,100.5]
 ]
 let seq=0,locationToken=0,searchToken=0
-function ask(type,value='',city={}){
+function ask(type,value='',city={},language=lang){
   return new Promise((resolve,reject)=>{
     const id=++seq
     const timer=setTimeout(()=>receive(id,''),type==='locate'?60000:20000)
@@ -118,16 +128,53 @@ function ask(type,value='',city={}){
       try{resolve(JSON.parse(raw))}catch{reject(Error(L.service))}
     })
     if(type==='locate')Android.locate(id,lang)
-    else Android.query(id,type,value,city.lat||0,city.lon||0,lang)
+    else Android.query(id,type,value,city.lat||0,city.lon||0,language)
   })
 }
 function receive(id,raw){pending.get(id)?.(raw);pending.delete(id)}
 const key=c=>c.lat.toFixed(3)+','+c.lon.toFixed(3)
 const read=k=>JSON.parse(localStorage.getItem(k)||'null')
 let cities=read('cities')||[],city=cities.find(c=>key(c)===read('selected'))||cities[0]
+const labelFor=c=>c.labels?.[lang]?.name||c.name
+function cityLabel(v){
+  return {name:v.name,info:[v.admin1,v.country].filter(Boolean).join(', '),country:v.country}
+}
+function distance(c,v){
+  return 111*Math.hypot(c.lat-v.latitude,(c.lon-v.longitude)*Math.cos(c.lat*Math.PI/180))
+}
+const translating=new Set()
+async function localize(c){
+  const language=lang, id=key(c), request=language+id
+  if(c.labels?.[language]||translating.has(request))return
+  translating.add(request)
+  try{
+    let v
+    if(c.geoId)v=await ask('city',String(c.geoId),c,language)
+    else{
+      const response=await ask('search',c.name,c,language)
+      const closest=rows=>(rows||[]).filter(r=>distance(c,r)<(c.source?25:1))
+        .sort((a,b)=>distance(c,a)-distance(c,b))[0]
+      v=closest(response.results)
+      if(!v)v=closest((await ask('native',c.name,c,language)).results)
+    }
+    if(!v?.name||!cities.includes(c))return
+    if(v.id)c.geoId=v.id
+    c.labels={...c.labels,[language]:cityLabel(v)}
+    save()
+    if(language!==lang)return
+    const caption=document.getElementById('label-'+id)
+    if(caption)caption.innerHTML=cityCaption(c)
+    if(city===c&&!$('#home').hidden)render()
+  }catch{/* Keep the last known spelling offline. */}
+  finally{translating.delete(request)}
+}
+function cityCaption(c){
+  return `${esc(labelFor(c))}<small>${esc(info(c))}</small>`
+}
 function info(c){
-  if(c.source)return L[c.source]+(c.country?' · '+c.country:'')
-  return c.info
+  const label=c.labels?.[lang]
+  if(c.source)return L[c.source]+(c.country?' · '+(label?.country||c.country):'')
+  return label?.info??c.info
 }
 function save(){
   localStorage.setItem('cities',JSON.stringify(cities))
@@ -138,7 +185,7 @@ function render(){
   const id=key(city),data=read(id),now=Date.now(),s=data&&summary(data,city,now)
   const busy=loading.has(id), failed=errors.has(id)
   let html=`<header><button id="menu" aria-label="${L.cities}">${listIcon}</button>
-  <button id="city">${esc(city.name)} ﹀<small>${s?new Date(s.local.slice(0,10)+'T12:00Z').toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' · '+s.local.slice(11):esc(info(city))}</small></button>
+  <button id="city">${esc(labelFor(city))} ﹀<small>${s?new Date(s.local.slice(0,10)+'T12:00Z').toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' · '+s.local.slice(11):esc(info(city))}</small></button>
   <button id="reload" class="${busy?'busy':''}" aria-label="${L.reload}">${reloadIcon}</button></header>`
   if(!s)html+=`<div class="empty">${icon({code:2,day:true})}<h2>${busy?L.loading:L.noData}</h2>${busy?'':`<p>${L.connection}</p><button class="primary" id="retry">${L.retry}</button>`}</div>`
   else{
@@ -153,12 +200,15 @@ function render(){
     <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
     <section class="future"><h2>${L.next}</h2>${future(days)}${days.length<3?`<p>${L.partial}</p>`:''}</section>
     <details><summary>${temps.length} ${L.models}${obs?' · '+L.station+' '+esc(obs.icaoId):''}</summary>
-    <p>${h.temps.map((v,i)=>['GFS','ECMWF','ICON'][i]+' '+deg(v)).join(' · ')}<br>
+    <p>${h.temps.map((v,i)=>{
+      const code=h.codes?.[i]
+      return ['GFS','ECMWF','ICON'][i]+' '+deg(v)+(valid(code)?' · '+condition(code)+' (WMO '+code+')':'')
+    }).join('<br>')}<br>
     ${temps.length>1?L.spread+' '+delta.toLocaleString(lang,{minimumFractionDigits:1,maximumFractionDigits:1})+' °C. ':''}${L.median}
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>arcdian 0.2 β</footer>`
+    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.3 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
@@ -236,20 +286,21 @@ function select(c){
   $('#home').innerHTML=''
   $('#hint').textContent='';$('#results').innerHTML='';$('input').value=''
   window.scrollTo(0,0);refresh()
+  localize(c)
 }
 function row(c,remove){
   const box=document.createElement('div')
   box.className='place'+(city&&key(city)===key(c)?' active':'')
-  box.innerHTML=`<button>${esc(c.name)}<small>${esc(info(c))}</small></button>`
+  box.innerHTML=`<button>${cityCaption(c)}</button>`
   box.firstChild.onclick=()=>select(c)
   if(remove){
     const tile=document.createElement('span')
     tile.id='wx-'+key(c)
     tile.className='weather'
-    box.firstChild.innerHTML='<span>'+box.firstChild.innerHTML+'</span>'
+    box.firstChild.innerHTML='<span id="label-'+key(c)+'">'+box.firstChild.innerHTML+'</span>'
     box.firstChild.append(tile)
     const b=document.createElement('button')
-    b.textContent='×';b.setAttribute('aria-label',L.remove+' '+c.name)
+    b.textContent='×';b.setAttribute('aria-label',L.remove+' '+labelFor(c))
     b.onclick=()=>{
       if(b.textContent==='×'){b.textContent=L.confirm;b.style.fontSize='14px';return}
       cities=cities.filter(v=>key(v)!==key(c))
@@ -265,6 +316,7 @@ function places(){
   $('#home').hidden=true;$('#places').hidden=false;$('#return').hidden=!city
   $('#saved').replaceChildren(...cities.map(c=>row(c,true)))
   refresh()
+  cities.forEach(localize)
   if(!cities.length)$('#saved').textContent=L.choose
   window.scrollTo(0,0)
 }
@@ -280,9 +332,37 @@ $('form').onsubmit=async e=>{
   if(q.length<2){r.textContent=L.short;return}
   $('input').blur();r.textContent=L.looking
   try{
-    const data=await ask('search',q)
+    const language=lang, results=[]
+    function append(rows){
+      if(token!==searchToken)return
+      for(const v of rows||[]){
+        if(!v.name||results.some(c=>v.id&&v.id===c.geoId||distance(c,v)<.5))continue
+        results.push({lat:v.latitude,lon:v.longitude,name:v.name,geoId:v.id,labels:{[language]:cityLabel(v)}})
+      }
+      if(results.length)r.replaceChildren(...results.map(c=>row(c)))
+    }
+    const data=await ask('search',q).catch(()=>null)
     if(token!==searchToken)return
-    r.replaceChildren(...(data.results||[]).map(v=>row({lat:v.latitude,lon:v.longitude,name:v.name,info:[v.admin1,v.country].filter(Boolean).join(', ')})))
+    append(data?.results)
+    const script=[[/[Ա-֏]/,'hy'],[/[ა-ჰ]/,'ka'],[/[ぁ-ヿ一-鿿]/,'ja'],[/[가-힣]/,'ko'],[/[א-ת]/,'he'],[/[؀-ۿ]/,'ar'],[/[ก-๛]/,'th'],[/[Α-ω]/,'el'],[/[А-яЁё]/,'ru']].find(([re])=>re.test(q))?.[1]
+    if(script&&script!==language){
+      const native=await ask('search',q,{},script).catch(()=>null)
+      if(token!==searchToken)return
+      const ids=(native?.results||[]).filter(v=>v.id&&!results.some(c=>c.geoId===v.id)).slice(0,4)
+      await Promise.all(ids.map(async v=>{
+        const translated=await ask('city',String(v.id),{},language).catch(()=>null)
+        if(translated)append([translated])
+      }))
+    }
+    if(token!==searchToken)return
+    if(!results.length){
+      const extra=await ask('native',q,{},language).catch(()=>null)
+      if(token!==searchToken)return
+      append(extra?.results)
+      if(!data&&!extra&&!results.length)throw Error()
+    }
+    if(token!==searchToken)return
+    if(!results.length)r.replaceChildren()
     if(!r.children.length)r.textContent=L.missing
   }catch{if(token===searchToken)r.textContent=L.offline}
 }
