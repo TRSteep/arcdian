@@ -87,13 +87,30 @@ function solarDay(city,zone,now){
   if(gold!==null)ranges.push([gold,end])
   const polar=rise===null&&set===null?(previous<horizon?'polarNight':'polarDay'):null
   const from=rise??start,to=set??end
-  const span=to>from?to-from:to+86400000-from
-  const elapsed=now-from+(now<from&&to<from?86400000:0)
+  const dayLength=end-start
+  const span=to>from?to-from:to+dayLength-from
+  const elapsed=now-from+(now<from&&to<from?dayLength:0)
   const fraction=polar==='polarNight'||elapsed<0||elapsed>span?null:elapsed/span
   const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
   const heights=Array.from({length:41},(_,i)=>solarHeight(city,from+span*i/40))
-  return {rise:clock(rise),set:clock(set),polar,fraction,heights,
-    golden:ranges.map(([a,b])=>clock(a)+'–'+clock(b))}
+  // Clip the photography windows to the visible part of the solar arc.
+  const bands=[]
+  if(polar!=='polarNight'){
+    for(const shift of to<from?[0,dayLength]:[0]){
+      for(const [a,b] of ranges){
+        const left=Math.max(from,a+shift),right=Math.min(from+span,b+shift)
+        if(right<=left)continue
+        const startFraction=(left-from)/span,endFraction=(right-from)/span
+        const last=bands[bands.length-1]
+        if(last&&last.end===startFraction){
+          last.end=endFraction
+          last.until=clock(right-shift)
+        }else bands.push({start:startFraction,end:endFraction,since:clock(left-shift),until:clock(right-shift)})
+      }
+    }
+  }
+  return {rise:clock(rise),set:clock(set),polar,fraction,heights,bands,
+    golden:bands.map(b=>b.since+'–'+b.until)}
 }
 function station(list,city,now,elevation,t){
   const rad=Math.PI/180

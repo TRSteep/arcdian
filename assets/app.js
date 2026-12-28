@@ -76,21 +76,32 @@ function temperatureArc(min,max){
   }
   return `<defs>${defs}</defs><g fill="none" stroke-width="11" stroke-linecap="round"><g opacity=".26">${track}</g>${active}</g>`
 }
+function marker(x,y,color){
+  return `<circle cx="${x}" cy="${y}" r="7" fill="${color}" stroke="white" stroke-width="3"/>`
+}
+function sunPoint(fraction,r=174){
+  return [175-r*Math.cos(Math.PI*fraction),176-r*Math.sin(Math.PI*fraction)]
+}
 function solarArc(sun){
-  const angle=Math.PI*sun.fraction
   const stops=sun.heights.map((height,i)=>{
     const offset=(1-Math.cos(Math.PI*i/(sun.heights.length-1)))/2
     const light=Math.sqrt(Math.max(0,Math.sin(height*Math.PI/180)))
-    const color=height<-.84?'#8a739a':height<=6?'#ff942d':height<=10?'#ffca62':'#fff6cb'
-    const brightness=height<=6 ? .88:Math.min(1,.53+.58*light)
+    const color=height<-.84?'#8a739a':'#fff6cb'
+    const brightness=Math.min(1,.48+.58*light)
     return `<stop offset="${offset}" stop-color="${color}" stop-opacity="${brightness}"/>`
   }).join('')
+  const bands=sun.bands.map(({start,end})=>
+    `<path d="M${sunPoint(start)} A174 174 0 0 1 ${sunPoint(end)}" fill="none" stroke="#ffae38" stroke-width="7" stroke-linecap="round"/>`
+  ).join('')
+  const dividers=sun.bands.flatMap(b=>[b.start,b.end]).filter(f=>f>0&&f<1).map(f=>
+    `<path d="M${sunPoint(f,167)} L${sunPoint(f,181)}" stroke="#142a43" stroke-width="5" stroke-linecap="round"/>
+     <path d="M${sunPoint(f,168)} L${sunPoint(f,180)}" stroke="#ffe1aa" stroke-width="2" stroke-linecap="round"/>`
+  ).join('')
   return `<g role="img" aria-label="${L.rise} ${sun.rise}, ${L.set} ${sun.set}">
     <defs><linearGradient id="daylight">${stops}</linearGradient></defs>
     <path d="M1 176A174 174 0 0 1 349 176" fill="none" stroke="url(#daylight)" stroke-linecap="round" stroke-width="4"/>
-    ${sun.fraction===null?'':`<g transform="translate(${175-174*Math.cos(angle)} ${176-174*Math.sin(angle)})">
-      <circle r="11" fill="#ffb835" opacity=".22"/><circle r="7" fill="#ffbd46" stroke="#fff9d8" stroke-width="2"/>
-    </g>`}
+    ${bands}${dividers}
+    ${sun.fraction===null?'':marker(...sunPoint(sun.fraction),'#ff740d')}
     <g fill="#ffdc92" font-size="13" font-weight="600">
       <text x="-10" y="181" text-anchor="end">${sun.rise}</text><text x="360" y="181">${sun.set}</text>
     </g>
@@ -106,7 +117,7 @@ function dial({today,h,t},sun){
     <text x="41" y="279">−50°</text><text x="309" y="279">+50°</text>
   </g>
   ${Array.from({length:41},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-120} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
-  <circle cx="${x}" cy="${y}" r="7" fill="${thermal(t)}" stroke="white" stroke-width="3"/>
+  ${marker(x,y,thermal(t))}
   <g transform="translate(143 43)">${icon({...h,day:sun.fraction!==null}).replace('<svg ','<svg width="64" height="64" ')}</g>
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
   <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text>
@@ -250,7 +261,7 @@ function render(){
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.2 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.3 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
