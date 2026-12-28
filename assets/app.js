@@ -321,7 +321,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.9 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.6</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
