@@ -12,7 +12,9 @@ header>button{width:46px;padding:10px;flex:none;font-size:24px}
 small,p,.muted{font-size:13px;color:var(--soft);font-weight:400;line-height:1.5}
 small{display:block;margin-top:3px}
 h1,h2{font-weight:600;margin:0}h1{font-size:22px;flex:1;text-align:left}h2{font-size:16px}
-.dial{display:block;width:min(100%,365px);margin:0 auto 12px;overflow:visible}
+.cityName{position:relative;display:inline-block;max-width:calc(100% - 48px);vertical-align:middle}
+.cityName svg{position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);width:17px;height:17px;fill:none;stroke:var(--ice);stroke-width:1.9}
+.dial{display:block;width:min(100% + 24px,440px);margin:0 auto 12px;position:relative;left:50%;transform:translateX(-50%);margin-inline:0;overflow:visible}
 .stats{display:grid;grid-template-columns:1fr 1.25fr 1fr;text-align:center;font-weight:550;font-size:16px;margin:0 0 22px}
 .stats div+div{border-left:1px solid #ffffff21}
 .stats small{font-size:12px;margin-bottom:4px}

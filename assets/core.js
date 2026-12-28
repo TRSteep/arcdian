@@ -42,6 +42,59 @@ function localTime(zone,ms){
   const v=Object.fromEntries(parts.map(p=>[p.type,p.value]))
   return v.year+'-'+v.month+'-'+v.day+'T'+v.hour+':'+v.minute
 }
+// Approximate geometric altitude from the Sun's ecliptic longitude and sidereal time.
+function solarHeight({lat,lon},ms){
+  const rad=Math.PI/180
+  const days=ms/86400000-10957.5
+  const anomaly=(357.529+0.98560028*days)*rad
+  const lambda=(280.459+0.98564736*days+1.915*Math.sin(anomaly)+0.020*Math.sin(2*anomaly))*rad
+  const tilt=(23.439-0.00000036*days)*rad
+  const ra=Math.atan2(Math.cos(tilt)*Math.sin(lambda),Math.cos(lambda))
+  const dec=Math.asin(Math.sin(tilt)*Math.sin(lambda))
+  const angle=(280.46061837+360.98564736629*days+lon)*rad-ra
+  const sinH=Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(angle)
+  return Math.asin(Math.max(-1,Math.min(1,sinH)))/rad
+}
+function solarDay(city,zone,now){
+  const date=localTime(zone,now).slice(0,10)
+  // Resolve both midnights independently, including 23/25-hour days.
+  function midnight(offset){
+    const target=Date.parse(date+'T00:00Z')+offset*86400000
+    let t=target
+    for(let i=0;i<3;i++)t+=target-Date.parse(localTime(zone,t)+'Z')
+    return t
+  }
+  const start=midnight(0),end=midnight(1)
+  const horizon=-0.833
+  const ranges=[]
+  let rise=null,set=null,previous=solarHeight(city,start)
+  let gold=previous>=-4&&previous<6?start:null
+  const step=300000
+  for(let t=start+step;t<=end;t+=step){
+    const height=solarHeight(city,t)
+    for(const level of [-4,horizon,6]){
+      if((previous<level)===(height<level))continue
+      const up=height>previous
+      const at=t-step+step*(level-previous)/(height-previous)
+      if(level===horizon){
+        if(up)rise=at
+        else set=at
+      }else if(up===(level===-4))gold=at
+      else if(gold!==null){ranges.push([gold,at]);gold=null}
+    }
+    previous=height
+  }
+  if(gold!==null)ranges.push([gold,end])
+  const polar=rise===null&&set===null?(previous<horizon?'polarNight':'polarDay'):null
+  const from=rise??start,to=set??end
+  const span=to>from?to-from:to+86400000-from
+  const elapsed=now-from+(now<from&&to<from?86400000:0)
+  const fraction=polar==='polarNight'||elapsed<0||elapsed>span?null:elapsed/span
+  const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
+  const heights=Array.from({length:41},(_,i)=>solarHeight(city,from+span*i/40))
+  return {rise:clock(rise),set:clock(set),polar,fraction,heights,
+    golden:ranges.map(([a,b])=>clock(a)+'–'+clock(b))}
+}
 function station(list,city,now,elevation,t){
   const rad=Math.PI/180
   return list.filter(s=>s.icaoId&&[s.lat,s.lon,s.temp,s.obsTime].every(valid)).map(s=>{
@@ -122,8 +175,10 @@ function summary(data,city,now){
   }
   if(days[0]?.date!==key)return null
   const today=days.shift()
-  const h=today.hours.find(h=>h.time.slice(0,13)===local.slice(0,13))
-  if(!h)return null
+  const index=today.hours.findIndex(h=>h.time.slice(0,13)===local.slice(0,13))
+  if(index<0)return null
+  const h={...today.hours[index],day:solarHeight(city,now)>=-0.833}
+  today.hours[index]=h
   const obs=station(data.stations||[],city,now,data.elevation,h.t)
   const weight=obs ? .65*(1-obs.km/50)*(1-obs.age/110):0
   const t=h.t+(obs?(obs.temp-h.t)*weight:0)
@@ -131,4 +186,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight}

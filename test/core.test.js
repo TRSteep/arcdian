@@ -3,6 +3,29 @@ const {parse,summary,direction,station,median,localTime}=require('../assets/core
 const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
 const {daytime,dialDegrees,forecastScale}=require('../assets/core')
+const {solarDay}=require('../assets/core')
+test('London solar arc, photography windows and night',()=>{
+  const sun=hour=>solarDay({lat:51.51,lon:-.13},'Europe/London',Date.UTC(2026,11,28,hour))
+  const noon=sun(12)
+  assert.equal(noon.rise,'08:06')
+  assert.equal(noon.set,'15:58')
+  assert.ok(Math.abs(noon.fraction-.5)<.01)
+  assert.deepEqual(noon.golden,['07:41–09:07','14:57–16:23'])
+  assert.equal(sun(7).fraction,null)
+  assert.equal(sun(16).fraction,null)
+})
+test('polar day and night do not show midnight as sunrise',()=>{
+  const sun=month=>solarDay({lat:69.65,lon:18.96},'Europe/Oslo',Date.UTC(2026,month,21,12))
+  assert.equal(sun(5).polar,'polarDay')
+  assert.equal(sun(5).rise,'—')
+  assert.equal(sun(11).polar,'polarNight')
+  assert.equal(sun(11).fraction,null)
+})
+test('solar times use local date and summer clock on DST transition',()=>{
+  const day=solarDay({lat:51.51,lon:-.13},'Europe/London',Date.UTC(2026,2,29,12))
+  assert.match(day.rise,/^06:/)
+  assert.match(day.set,/^19:/)
+})
 const hour=(n,code,probability)=>({time:'2026-12-28T'+String(n).padStart(2,'0')+':00',code,day:true,probability})
 test('main arc spans ±30 above the horizon and ±50 on the extensions',()=>{
   assert.deepEqual([-55,-50,-40,-30,0,15,30,40,50,55].map(dialDegrees),[-120,-120,-105,-90,0,45,90,105,120,120])

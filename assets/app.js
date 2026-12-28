@@ -76,17 +76,30 @@ function temperatureArc(min,max){
   }
   return `<defs>${defs}</defs><g fill="none" stroke-width="11" stroke-linecap="round"><g opacity=".26">${track}</g>${active}</g>`
 }
-function dial({today,h,t}){
+function solarArc(sun){
+  const angle=Math.PI*sun.fraction
+  const stops=sun.heights.map((height,i)=>{
+    const offset=(1-Math.cos(Math.PI*i/(sun.heights.length-1)))/2
+    const light=Math.sqrt(Math.max(0,Math.sin(height*Math.PI/180)))
+    const color=height<-.84?'#8a739a':height<=6?'#ff942d':height<=10?'#ffca62':'#fff6cb'
+    const brightness=height<=6 ? .88:Math.min(1,.53+.58*light)
+    return `<stop offset="${offset}" stop-color="${color}" stop-opacity="${brightness}"/>`
+  }).join('')
+  return `<g role="img" aria-label="${L.rise} ${sun.rise}, ${L.set} ${sun.set}">
+    <defs><linearGradient id="daylight">${stops}</linearGradient></defs>
+    <path d="M1 176A174 174 0 0 1 349 176" fill="none" stroke="url(#daylight)" stroke-linecap="round" stroke-width="4"/>
+    ${sun.fraction===null?'':`<g transform="translate(${175-174*Math.cos(angle)} ${176-174*Math.sin(angle)})">
+      <circle r="11" fill="#ffb835" opacity=".22"/><circle r="7" fill="#ffbd46" stroke="#fff9d8" stroke-width="2"/>
+    </g>`}
+    <g fill="#ffdc92" font-size="13" font-weight="600">
+      <text x="-10" y="181" text-anchor="end">${sun.rise}</text><text x="360" y="181">${sun.set}</text>
+    </g>
+  </g>`
+}
+function dial({today,h,t},sun){
   const [x,y]=arcPoint(t)
-  const rh=Math.max(0,Math.min(100,h.humidity))
-  const angle=Math.PI*rh/100
-  return `<svg class="dial" viewBox="-14 -19 378 307">
-  <g fill="none" stroke-width="3.5" stroke-linecap="round">
-    <path d="M1 176A174 174 0 0 1 349 176" stroke="#ffffff30"/>
-    ${valid(h.humidity)?`<path d="M1 176A174 174 0 0 1 349 176" pathLength="100" stroke-dasharray="${rh} 101" stroke="#74e6ff"/>
-    <circle cx="${175-174*Math.cos(angle)}" cy="${176-174*Math.sin(angle)}" r="5" fill="#74e6ff" stroke="#fff" stroke-width="2"/>`:''}
-  </g>
-  <g fill="#99eaff" font-size="11" text-anchor="middle"><text x="1" y="220">0%</text><text x="350" y="220">100%</text></g>
+  return `<svg class="dial" viewBox="-53 -19 456 312">
+  ${solarArc(sun)}
   ${temperatureArc(today.min,today.max)}
   <g fill="#d7eafe" font-size="14" text-anchor="middle">
     <text x="64" y="181">−30°</text><text x="286" y="181">+30°</text>
@@ -94,10 +107,12 @@ function dial({today,h,t}){
   </g>
   ${Array.from({length:41},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-120} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
   <circle cx="${x}" cy="${y}" r="7" fill="${thermal(t)}" stroke="white" stroke-width="3"/>
-  <g transform="translate(143 43)">${icon(h).replace('<svg ','<svg width="64" height="64" ')}</g>
+  <g transform="translate(143 43)">${icon({...h,day:sun.fraction!==null}).replace('<svg ','<svg width="64" height="64" ')}</g>
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
   <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text>
-  <text x="175" y="229" font-size="18" font-weight="500">${condition(h.code)}</text></g></svg>`
+  <text x="175" y="218" font-size="18" font-weight="500">${condition(h.code)}</text>
+  <text x="175" y="245" fill="#ffbc66" font-size="13">${[sun.polar&&L[sun.polar],sun.golden.length?L.golden:''].filter(Boolean).join(' · ')}</text>
+  <text x="175" y="265" fill="#ffe1ae" font-size="14">${sun.golden.join('  ·  ')}</text></g></svg>`
 }
 function chart({today,h}){
   const x=i=>i*55+28, w=today.hours.length*55, y=t=>67-33*(t-today.min)/Math.max(1,today.max-today.min)
@@ -212,7 +227,7 @@ function render(){
   const id=key(city),data=read(id),now=Date.now(),s=data&&summary(data,city,now)
   const busy=loading.has(id), failed=errors.has(id)
   let html=`<header><button id="menu" aria-label="${L.cities}">${listIcon}</button>
-  <button id="city">${esc(labelFor(city))} ﹀<small>${s?new Date(s.local.slice(0,10)+'T12:00Z').toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' · '+s.local.slice(11):esc(info(city))}</small></button>
+  <button id="city"><span class="cityName">${esc(labelFor(city))}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><small>${s?new Date(s.local.slice(0,10)+'T12:00Z').toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' · '+s.local.slice(11):esc(info(city))}</small></button>
   <button id="reload" class="${busy?'busy':''}" aria-label="${L.reload}">${reloadIcon}</button></header>`
   if(!s)html+=`<div class="empty">${icon({code:2,day:true})}<h2>${busy?L.loading:L.noData}</h2>${busy?'':`<p>${L.connection}</p><button class="primary" id="retry">${L.retry}</button>`}</div>`
   else{
@@ -222,7 +237,7 @@ function render(){
     const temps=h.temps.filter(valid),delta=Math.max(...temps)-Math.min(...temps)
     const stamp=localTime(data.zone,data.at)
     html+=`${failed||now-data.at>3600000?'<p class="warn">'+L.cache+' '+stamp.slice(8,10)+'.'+stamp.slice(5,7)+' '+stamp.slice(11)+'</p>':''}
-    ${dial(s)}
+    ${dial(s,solarDay(city,data.zone,now))}
     <div class="stats">${metrics.map(([label,value],i)=>`<div>${metricIcons[i]}<small>${label}</small>${value}</div>`).join('')}</div>
     <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
     <section class="future"><h2>${L.next}</h2>${future(days)}<small class="legend">${L.peak}</small>${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
@@ -235,7 +250,7 @@ function render(){
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.1 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.2 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
