@@ -33,7 +33,25 @@ test('city midnight, correction and expired cache',()=>{
   assert.equal(s.today.max,s.t)
   assert.equal(summary(data,city,now+86400000),null)
 })
-if(require('fs').existsSync('.cache/forecast.json'))test('live Moscow fixture',()=>{
+test('five complete local days after today across New Year',()=>{
+  const hours=Array.from({length:144},(_,i)=>({
+    time:new Date(Date.UTC(2026,11,29,i)).toISOString().slice(0,16),t:i%24-10
+  }))
+  const s=summary({hours,zone:'Europe/Moscow'},city,Date.parse('2026-12-28T21:15Z'))
+  assert.equal(s.days.length,5)
+  assert.equal(s.days[0].date,'2026-12-30')
+  assert.equal(s.days[4].date,'2027-01-03')
+  for(const day of s.days)assert.deepEqual([day.min,day.max],[-10,13])
+})
+test('fresh, queued, in progress, cached and failed city updates',()=>{
+  const {updateState}=require('../assets/core')
+  assert.equal(updateState(now,now,false,false),'fresh')
+  assert.equal(updateState(undefined,now,false,false),'waiting')
+  assert.equal(updateState(now,now,true,false),'updating')
+  assert.equal(updateState(now-900000,now,false,false),'cached')
+  assert.equal(updateState(now,now,false,true),'updateFailed')
+})
+if(require('fs').existsSync('.cache/forecast.json'))test('older four-day Moscow fixture still works',()=>{
   const data=parse(require('../.cache/forecast.json'))
   data.stations=require('../.cache/stations.json')
   const s=summary(data,city,Date.parse(data.hours[0].time+'Z')+18.5*3600000)

@@ -95,10 +95,14 @@ function chart({today,h}){
   <text y="129" font-size="12" fill="${h===v?'#8de8ff':'#bdd1e6'}">${h===v?L.now:v.time.slice(11)}</text></g>`).join('')}</svg></div>`
 }
 function future(days){
+  if(!days.length)return ''
   const min=Math.min(...days.map(d=>d.min)),range=Math.max(1,Math.max(...days.map(d=>d.max))-min)
-  return days.map((d,i)=>{
-    const label=new Date(d.date+'T12:00Z').toLocaleDateString(lang,{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})
-    return `<div class="line"><span>${i?label:L.tomorrow}</span>${icon(d.rep)}<i>${deg(d.min)}</i>
+  const headings=`<div class="line headings"><i>↓ ${L.low}</i><b>↑ ${L.high}</b></div>`
+  return headings+days.map(d=>{
+    const date=new Date(d.date+'T12:00Z')
+    const label=d.tomorrow?L.tomorrow:date.toLocaleDateString(lang,{weekday:'long',timeZone:'UTC'})
+    const stamp=date.toLocaleDateString(lang,{day:'numeric',month:'short',timeZone:'UTC'})
+    return `<div class="line"><span>${label}<small>${stamp}</small></span>${icon(d.rep)}<i aria-label="${L.low} ${deg(d.min)}">${deg(d.min)}</i>
     <div class="scale"><span style="left:${(d.min-min)*100/range}%;width:${(d.max-d.min)*100/range}%"></span></div><b>${deg(d.max)}</b></div>`
   }).join('')
 }
@@ -198,7 +202,7 @@ function render(){
     ${dial(s)}<div class="condition">${condition(h.code)}</div>
     <div class="stats">${metrics.map(([label,value],i)=>`<div>${metricIcons[i]}<small>${label}</small>${value}</div>`).join('')}</div>
     <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
-    <section class="future"><h2>${L.next}</h2>${future(days)}${days.length<3?`<p>${L.partial}</p>`:''}</section>
+    <section class="future"><h2>${L.next}</h2>${future(days)}${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
     <details><summary>${temps.length} ${L.models}${obs?' · '+L.station+' '+esc(obs.icaoId):''}</summary>
     <p>${h.temps.map((v,i)=>{
       const code=h.codes?.[i]
@@ -208,7 +212,7 @@ function render(){
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.3 β</footer>`
+    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.4 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
@@ -227,8 +231,14 @@ function updateView(id){
     if(!tile)return
     const data=read(id),c=cities.find(v=>key(v)===id)
     const s=data&&c&&summary(data,c,Date.now())
-    const stale=errors.has(id)||(data&&Date.now()-data.at>3600000)
-    tile.innerHTML=s?`${icon(s.h)}<span>${deg(s.t)}<small>${stale?L.saved:condition(s.h.code)}</small></span>`:
+    const status=document.getElementById('status-'+id)
+    const state=updateState(data?.at,Date.now(),loading.has(id),errors.has(id))
+    const last=new Date(data?.at)
+    const time=data?.at?last.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):''
+    const date=time&&last.toDateString()!==new Date().toDateString()?last.toLocaleDateString(lang,{month:'short',day:'numeric'})+' ':''
+    status.className='sync '+state
+    status.textContent=L[state]+(time&&state!=='updating'?' · '+date+time:'')
+    tile.innerHTML=s?`${icon(s.h)}<span>${deg(s.t)}<small>${condition(s.h.code)}</small></span>`:
       (loading.has(id)?'…':'—')
   }else if(city&&key(city)===id)render()
 }
@@ -254,7 +264,7 @@ async function refresh(force=false){
 }
 async function fetchCity(c,force){
   const id=key(c),old=read(id)
-  if(loading.has(id)||(!force&&old&&Date.now()-old.at<900000&&summary(old,c,Date.now()))){
+  if(loading.has(id)||(!force&&old&&Date.now()-old.at<refreshInterval&&summary(old,c,Date.now())?.days.length===forecastDays)){
     updateView(id)
     return
   }
@@ -297,7 +307,7 @@ function row(c,remove){
     const tile=document.createElement('span')
     tile.id='wx-'+key(c)
     tile.className='weather'
-    box.firstChild.innerHTML='<span id="label-'+key(c)+'">'+box.firstChild.innerHTML+'</span>'
+    box.firstChild.innerHTML=`<span><span id="label-${key(c)}">${box.firstChild.innerHTML}</span><small id="status-${key(c)}" class="sync"></small></span>`
     box.firstChild.append(tile)
     const b=document.createElement('button')
     b.textContent='×';b.setAttribute('aria-label',L.remove+' '+labelFor(c))

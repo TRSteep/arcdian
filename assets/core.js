@@ -51,16 +51,24 @@ function station(list,city,now,elevation,t){
     (!valid(elevation)||!valid(s.elev)||Math.abs(s.elev-elevation)<=200))
     .sort((a,b)=>a.score-b.score)[0]
 }
+const forecastDays=5
+const refreshInterval=15*60000
+function updateState(at,now,busy,failed){
+  if(busy)return 'updating'
+  if(failed)return 'updateFailed'
+  if(!valid(at))return 'waiting'
+  return now-at>=refreshInterval?'cached':'fresh'
+}
 function summary(data,city,now){
   const local=localTime(data.zone,now), key=local.slice(0,10)
   const days=[]
-  for(let i=0;i<4;i++){
+  for(let i=0;i<=forecastDays;i++){
     const date=new Date(Date.parse(key+'T12:00Z')+i*86400000).toISOString().slice(0,10)
     const hours=data.hours.filter(h=>h.time.startsWith(date))
     if(!hours.length)continue
     const ts=hours.map(h=>h.t)
     const rep=hours.find(h=>h.time.endsWith('14:00'))||hours[Math.floor(hours.length/2)]
-    days.push({date,hours,min:Math.min(...ts),max:Math.max(...ts),rep})
+    days.push({date,tomorrow:i===1,hours,min:Math.min(...ts),max:Math.max(...ts),rep})
   }
   if(days[0]?.date!==key)return null
   const today=days.shift()
@@ -73,4 +81,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState}

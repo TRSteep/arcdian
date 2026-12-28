@@ -22,13 +22,23 @@ section,details,.place{padding:16px;margin:12px 0;background:#93caff0e;border-ra
 .row{justify-content:space-between}
 .scroll{overflow-x:auto;scrollbar-width:none;margin:8px -10px -6px;mask-image:linear-gradient(90deg,transparent,black 9px,black calc(100% - 9px),transparent)}
 .scroll svg{display:block}
-.line{min-height:51px;gap:7px;font-size:14px}
+.line{display:grid;grid-template-columns:minmax(0,1.6fr) 34px 46px minmax(0,1fr) 48px;min-height:57px;gap:5px;font-size:14px}
 .line+.line,.place+.place{border-top:1px solid #ffffff12}
-.line span:first-child{flex:1}
-.line svg{width:36px}
-.line b,.line i{width:36px;text-align:right;font-weight:500;font-style:normal}
-.line i{color:var(--soft)}
-.scale{width:24%;background:#ffffff12;border-radius:8px;position:relative;height:6px}
+.line>span:first-child{overflow-wrap:anywhere}
+.line>span:first-child::first-letter{text-transform:uppercase}
+.line small{margin-top:0;font-size:12px}
+.line svg{width:34px}
+.line b,.line i{text-align:center;font-size:17px;font-weight:600;font-style:normal;font-variant-numeric:tabular-nums}
+.line i{grid-column:3;color:#8adfff}
+.line b{grid-column:5;color:#ffd18a}
+.headings{min-height:26px}
+.headings i,.headings b{font-size:12px;white-space:nowrap}
+.scale{background:#ffffff12;border-radius:8px;position:relative;height:6px}
+@media(max-width:360px){
+ .line{grid-template-columns:minmax(0,1fr) 28px 42px 32px 46px;gap:3px;font-size:12px}
+ .line svg{width:28px}
+ .future{padding-inline:10px}
+}
 .scale span{position:absolute;background:linear-gradient(90deg,#68cefa,#ffcd76);border-radius:8px;height:100%;min-width:5px}
 .future{padding-bottom:6px}.future h2{margin-bottom:6px}
 summary{cursor:pointer;color:var(--ice);font-size:14px;justify-content:space-between}summary:after{content:'⌄'}details[open] summary:after{content:'⌃'}
@@ -53,5 +63,13 @@ footer{text-align:center;font-size:12px;color:var(--soft);line-height:1.7}
 #saved .place button:first-child>span:first-child{min-width:0;flex:1}
 .weather svg{width:34px;flex:none}
 .weather small{font-size:11px;line-height:1.2}
+.sync{font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums}
+.sync::before{content:'•';margin-right:4px}
+.sync.fresh{color:#94e8c7}
+.sync.fresh::before{content:'✓'}
+.sync.updating{color:var(--ice)}
+.sync.updating::before{content:'↻'}
+.sync.updateFailed,.sync.cached{color:#ffd18a}
+.sync.updateFailed::before{content:'!'}
 #saved .place button:last-child{padding:5px;min-width:38px}
 
