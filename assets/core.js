@@ -91,18 +91,18 @@ function solarDay(city,zone,now){
   let rise=null,set=null,previous=solarHeight(city,start)
   const startsInDay=previous>=horizon
   let gold=startsInDay&&previous<6?start:null
-  let blue=previous>=-6&&previous< -4?start:null
+  let blue=previous>=-6&&!startsInDay?start:null
   const step=300000
   for(let t=start+step;t<=end;t+=step){
     const height=solarHeight(city,t)
-    for(const level of [-6,-4,horizon,6]){
+    for(const level of [-6,horizon,6]){
       if((previous<level)===(height<level))continue
       const up=height>previous
       const at=t-step+step*(level-previous)/(height-previous)
-      if(level===-6||level===-4){
+      if(level===-6||level===horizon){
         if(up===(level===-6))blue=at
         else if(blue!==null){blueRanges.push([blue,at]);blue=null}
-        continue
+        if(level===-6)continue
       }
       if(level===horizon){
         if(up)rise=at

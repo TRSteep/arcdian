@@ -102,14 +102,16 @@ function solarArc(sun){
   const blue=sun.blueBands.map(b=>
     `<path d="M${sunPoint(b.start)} A174 174 0 ${b.end-b.start>1?1:0} 1 ${sunPoint(b.end)}" fill="none" stroke="#48d9ff" stroke-width="8" stroke-linecap="round"/>`
   ).join('')
-  const blueLabels=sun.blueBands.map(({start,end,since,until})=>{
-    const mid=(start+end)/2,left=mid<=.5
-    const [px,py]=sunPoint(mid,188)
+  const blueLabels=sun.blueBands.flatMap(b=>[[b.start,b.since],[b.end,b.until]])
+    .filter(([f])=>f>midnightLeft&&f<midnightRight&&f!==0&&f!==1)
+    .map(([f,time])=>{
+    const left=f<=.5
+    const [px,py]=sunPoint(f,188)
     const tx=left?Math.max(-10,px-5):Math.min(360,px+5)
-    const ty=mid<0||mid>1?Math.max(211,Math.min(231,py)):Math.max(-2,Math.min(142,py))
-    return `<g fill="#8ceaff" font-size="13" font-weight="600" text-anchor="${left?'end':'start'}" role="img" aria-label="${L.blueHour} ${since}–${until}">
-      <path d="M${sunPoint(mid,167)} L${sunPoint(mid,182)}" stroke="#92eeff" stroke-width="2.5" stroke-linecap="round"/>
-      <text x="${tx}" y="${ty-3}">${since}</text><text x="${tx}" y="${ty+12}">${until}</text>
+    const ty=f<0||f>1?Math.max(205,Math.min(246,py+4)):Math.min(156,py+4)
+    return `<g fill="#8ceaff" font-size="13" font-weight="600" text-anchor="${left?'end':'start'}" role="img" aria-label="${L.blueHour} ${time}">
+      <path d="M${sunPoint(f,167)} L${sunPoint(f,182)}" stroke="#92eeff" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="${tx}" y="${ty}">${time}</text>
     </g>`
   }).join('')
   const dividers=sun.bands.flatMap(b=>[[b.start,b.since],[b.end,b.until]])
@@ -303,7 +305,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.6 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.7 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html

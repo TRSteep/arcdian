@@ -41,9 +41,11 @@ test('London solar arc, photography windows and night',()=>{
 test('blue hour follows the solar altitude on both sides of daylight',()=>{
   const at=hour=>solarDay({lat:54.74,lon:55.97},'Asia/Yekaterinburg',Date.UTC(2026,11,28,hour))
   const [morning,evening]=at(7).blueBands
-  assert.deepEqual([morning.since,morning.until,evening.since,evening.until],['08:55','09:11','17:24','17:41'])
-  assert.ok(morning.start<at(4).position&&at(4).position<morning.end&&morning.end<0)
-  assert.ok(evening.start>1&&evening.start<evening.end)
+  assert.deepEqual([morning.since,morning.until,evening.since,evening.until],['08:55',at(7).rise,at(7).set,'17:41'])
+  assert.equal(morning.end,0)
+  assert.equal(evening.start,1)
+  assert.ok(morning.start<at(4).position&&at(4).position<morning.end)
+  assert.ok(evening.start<at(12).position&&at(12).position<evening.end)
 })
 test('polar day and night do not show midnight as sunrise',()=>{
   const sun=month=>solarDay({lat:69.65,lon:18.96},'Europe/Oslo',Date.UTC(2026,month,21,12))
@@ -54,7 +56,7 @@ test('polar day and night do not show midnight as sunrise',()=>{
   assert.equal(sun(11).fraction,null)
   assert.ok(Number.isFinite(sun(11).position))
   assert.deepEqual(sun(11).bands,[])
-  assert.equal(sun(11).blueBands.length,2)
+  assert.equal(sun(11).blueBands.length,1)
 })
 test('low winter sun can remain golden for the entire daylight arc',()=>{
   const day=solarDay({lat:65,lon:25},'Europe/Helsinki',Date.UTC(2026,11,21,10))
