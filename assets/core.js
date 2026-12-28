@@ -1,7 +1,7 @@
 'use strict'
-// Celsius anchors keep a freezing daily high blue.
+const stops=[[-50,169,75,255],[-30,122,99,255],[-15,65,124,255],[0,65,209,255],
+  [12,117,230,194],[22,255,212,106],[30,255,166,51],[50,255,99,10]]
 function thermal(t){
-  const stops=[[-45,97,74,210],[-15,65,124,255],[0,65,209,255],[12,117,230,194],[22,255,212,106],[35,255,110,78],[50,218,52,93]]
   const i=Math.max(1,stops.findIndex(s=>s[0]>=Math.min(50,t)))
   const a=stops[i-1],b=stops[i],p=Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0])))
   return 'rgb('+a.slice(1).map((v,j)=>Math.round(v+(b[j+1]-v)*p)).join(',')+')'
@@ -53,8 +53,17 @@ function station(list,city,now,elevation,t){
     .sort((a,b)=>a.score-b.score)[0]
 }
 const forecastDays=5
-function scalePercent(t){
-  return Math.max(0,Math.min(100,(t+40)*1.25))
+function dialDegrees(t){
+  const n=Math.min(50,Math.abs(t))
+  return Math.sign(t)*(n<=30?n*3:90+(n-30)*1.5)
+}
+function forecastScale(days){
+  const low=Math.max(-50,Math.floor(Math.min(-30,...days.map(d=>d.min))/5)*5)
+  const high=Math.min(50,Math.ceil(Math.max(30,...days.map(d=>d.max))/5)*5)
+  const percent=t=>Math.max(0,Math.min(100,100*(t-low)/(high-low)))
+  const points=[low,...stops.map(s=>s[0]).filter(t=>t>low&&t<high),high]
+  const gradient=points.map(t=>thermal(t)+' '+percent(t)+'%').join(',')
+  return {low,high,percent,gradient}
 }
 function priority(code){
   if(code>=95)return 4
@@ -122,4 +131,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,scalePercent}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale}

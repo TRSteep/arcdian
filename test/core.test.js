@@ -2,10 +2,19 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const {parse,summary,direction,station,median,localTime}=require('../assets/core')
 const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
-const {daytime,scalePercent}=require('../assets/core')
+const {daytime,dialDegrees,forecastScale}=require('../assets/core')
 const hour=(n,code,probability)=>({time:'2026-12-28T'+String(n).padStart(2,'0')+':00',code,day:true,probability})
-test('fixed Celsius scale clamps only the marker',()=>{
-  assert.deepEqual([-50,-40,-20,0,20,40,55].map(scalePercent),[0,0,25,50,75,100,100])
+test('main arc spans ±30 above the horizon and ±50 on the extensions',()=>{
+  assert.deepEqual([-55,-50,-40,-30,0,15,30,40,50,55].map(dialDegrees),[-120,-120,-105,-90,0,45,90,105,120,120])
+})
+test('forecast shares one scale, expanding only on the required sides',()=>{
+  for(const [min,max,left,right] of [[-19,23,-30,30],[-31,26,-35,30],[-4,44,-30,45],[-56,59,-50,50]]){
+    const {low,high,percent}=forecastScale([{min,max:0},{min:0,max}])
+    assert.deepEqual([low,high],[left,right])
+    assert.equal(percent(0),-100*left/(right-left))
+    assert.equal(percent(-60),0)
+    assert.equal(percent(60),100)
+  }
 })
 test('include both 07 and 19, ignore overnight storms and missing probabilities',()=>{
   const s=daytime([hour(6,99,100),hour(7,0,10),hour(19,61,75),hour(20,95,98)])
@@ -88,10 +97,11 @@ if(require('fs').existsSync('.cache/forecast.json'))test('older four-day Moscow 
   assert.equal(s.days.length,3)
   console.log(s.h.temps,s.obs?.icaoId,s.t)
 })
-test('cold highs remain blue, hot days are red',()=>{
+test('temperature colours run from violet through blue to orange',()=>{
   const {thermal}=require('../assets/core')
   assert.equal(thermal(-6),'rgb(65,175,255)')
-  assert.equal(thermal(35),'rgb(255,110,78)')
+  assert.equal(thermal(-50),'rgb(169,75,255)')
+  assert.equal(thermal(50),'rgb(255,99,10)')
 })
 test('all languages have complete translations',()=>{
   const locales=require('../assets/locales')

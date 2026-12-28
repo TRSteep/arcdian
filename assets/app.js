@@ -57,32 +57,47 @@ function icon(h){
     '<path stroke="#61cfff" stroke-width="4" stroke-linecap="round" d="M22 50l-4 7M36 50l-5 10M50 50l-4 7"/>':''}
   </svg>`
 }
+function arcPoint(t){
+  const angle=dialDegrees(t)*Math.PI/180
+  return [175+155*Math.sin(angle),176-155*Math.cos(angle)]
+}
+// One gradient per arc segment keeps the colours continuous below the horizontal.
+function temperatureArc(min,max){
+  let defs='',track='',active=''
+  for(let i=1;i<stops.length;i++){
+    const from=stops[i-1][0],to=stops[i][0]
+    const [x1,y1]=arcPoint(from),[x2,y2]=arcPoint(to)
+    defs+=`<linearGradient id="heat${i}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+      <stop stop-color="${thermal(from)}"/><stop offset="1" stop-color="${thermal(to)}"/></linearGradient>`
+    const segment=(a,b)=>`<path d="M${arcPoint(a)} A155 155 0 0 1 ${arcPoint(b)}" stroke="url(#heat${i})"/>`
+    track+=segment(from,to)
+    const start=Math.max(from,min),end=Math.min(to,max)
+    if(end>start)active+=segment(start,end)
+  }
+  return `<defs>${defs}</defs><g fill="none" stroke-width="11" stroke-linecap="round"><g opacity=".26">${track}</g>${active}</g>`
+}
 function dial({today,h,t}){
-  const limit=40,lo=scalePercent(today.min),hi=scalePercent(today.max)
-  const a=Math.PI*scalePercent(t)/100
+  const [x,y]=arcPoint(t)
   const rh=Math.max(0,Math.min(100,h.humidity))
   const angle=Math.PI*rh/100
-  return `<svg class="dial" viewBox="-14 -19 378 246">
-  <defs><linearGradient id="heat">${Array.from({length:21},(_,i)=>{
-    const offset=(1-Math.cos(Math.PI*i/20))/2
-    return `<stop offset="${offset}" stop-color="${thermal(limit*(i/10-1))}"/>`
-  }).join('')}</linearGradient></defs>
+  return `<svg class="dial" viewBox="-14 -19 378 307">
   <g fill="none" stroke-width="3.5" stroke-linecap="round">
     <path d="M1 176A174 174 0 0 1 349 176" stroke="#ffffff30"/>
     ${valid(h.humidity)?`<path d="M1 176A174 174 0 0 1 349 176" pathLength="100" stroke-dasharray="${rh} 101" stroke="#74e6ff"/>
     <circle cx="${175-174*Math.cos(angle)}" cy="${176-174*Math.sin(angle)}" r="5" fill="#74e6ff" stroke="#fff" stroke-width="2"/>`:''}
   </g>
-  <g fill="#99eaff" font-size="12" text-anchor="middle"><text x="1" y="200">0%</text><text x="349" y="200">100%</text></g>
-  <g fill="white" font-weight="600" font-size="15" text-anchor="middle"><text x="26" y="219">−${limit}°</text><text x="324" y="219">+${limit}°</text></g>
-  <g fill="none" stroke-width="11" stroke-linecap="round">
-    <path d="M20 176A155 155 0 0 1 330 176" stroke="#ffffff20"/>
-    <path d="M20 176A155 155 0 0 1 330 176" pathLength="100" stroke="url(#heat)" stroke-dasharray="${hi-lo} 101" stroke-dashoffset="-${lo}"/>
+  <g fill="#99eaff" font-size="11" text-anchor="middle"><text x="1" y="220">0%</text><text x="350" y="220">100%</text></g>
+  ${temperatureArc(today.min,today.max)}
+  <g fill="#d7eafe" font-size="14" text-anchor="middle">
+    <text x="64" y="181">−30°</text><text x="286" y="181">+30°</text>
+    <text x="41" y="279">−50°</text><text x="309" y="279">+50°</text>
   </g>
-  ${Array.from({length:31},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-90} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
-  <circle cx="${175-155*Math.cos(a)}" cy="${176-155*Math.sin(a)}" r="7" fill="${thermal(t)}" stroke="white" stroke-width="3"/>
+  ${Array.from({length:41},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-120} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
+  <circle cx="${x}" cy="${y}" r="7" fill="${thermal(t)}" stroke="white" stroke-width="3"/>
   <g transform="translate(143 43)">${icon(h).replace('<svg ','<svg width="64" height="64" ')}</g>
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
-  <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text></g></svg>`
+  <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text>
+  <text x="175" y="229" font-size="18" font-weight="500">${condition(h.code)}</text></g></svg>`
 }
 function chart({today,h}){
   const x=i=>i*55+28, w=today.hours.length*55, y=t=>67-33*(t-today.min)/Math.max(1,today.max-today.min)
@@ -99,19 +114,20 @@ function chart({today,h}){
 }
 function future(days){
   if(!days.length)return ''
+  const {low,high,percent,gradient}=forecastScale(days)
   const headings=`<div class="line headings"><span>07:00–19:00</span><span>${L.precip}</span><div class="range"><i>↓ ${L.low}</i><b>↑ ${L.high}</b></div></div>`
-  return headings+days.map(d=>{
+  return `<div style="--zero:${percent(0)}%;--gradient:linear-gradient(90deg,${gradient})">`+headings+days.map(d=>{
     const date=new Date(d.date+'T12:00Z')
     const label=d.tomorrow?L.tomorrow:date.toLocaleDateString(lang,{weekday:'long',timeZone:'UTC'})
     const stamp=date.toLocaleDateString(lang,{day:'numeric',month:'short',timeZone:'UTC'})
-    const lo=scalePercent(d.min),hi=scalePercent(d.max)
+    const lo=percent(d.min),hi=percent(d.max)
     const chance=valid(d.rep.probability)?Math.round(d.rep.probability)+'%':'—'
     return `<div class="line"><span>${label}<small>${stamp}</small></span>
       <span class="chance">${icon(d.rep)}<small>${chance}</small></span>
       <div class="range"><i aria-label="${L.low} ${deg(d.min)}">${deg(d.min)}</i><b aria-label="${L.high} ${deg(d.max)}">${deg(d.max)}</b>
-      <div class="scale"><span style="left:min(${lo}%,calc(100% - 2px));width:${hi-lo}%;background:linear-gradient(90deg,${thermal(d.min)},${thermal(d.max)})"></span></div></div></div>`
+      <div class="scale"><span style="clip-path:inset(0 min(${100-hi}%,calc(100% - ${lo}% - 2px)) 0 min(${lo}%,calc(100% - 2px)) round 4px)"></span></div></div></div>`
   }).join('')
-    +'<div class="line axis"><div class="range"><span>−40°</span><span>0°</span><span>+40°</span></div></div>'
+    +`<div class="line axis"><div class="range"><span>−${-low}°</span><span>0°</span><span>+${high}°</span></div></div></div>`
 }
 
 const pending=new Map(),loading=new Set(),errors=new Set()
@@ -206,7 +222,7 @@ function render(){
     const temps=h.temps.filter(valid),delta=Math.max(...temps)-Math.min(...temps)
     const stamp=localTime(data.zone,data.at)
     html+=`${failed||now-data.at>3600000?'<p class="warn">'+L.cache+' '+stamp.slice(8,10)+'.'+stamp.slice(5,7)+' '+stamp.slice(11)+'</p>':''}
-    ${dial(s)}<div class="condition">${condition(h.code)}</div>
+    ${dial(s)}
     <div class="stats">${metrics.map(([label,value],i)=>`<div>${metricIcons[i]}<small>${label}</small>${value}</div>`).join('')}</div>
     <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
     <section class="future"><h2>${L.next}</h2>${future(days)}<small class="legend">${L.peak}</small>${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
@@ -219,7 +235,7 @@ function render(){
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.1 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
