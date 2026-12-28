@@ -2,6 +2,34 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const {parse,summary,direction,station,median,localTime}=require('../assets/core')
 const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
+const {daytime,scalePercent}=require('../assets/core')
+const hour=(n,code,probability)=>({time:'2026-12-28T'+String(n).padStart(2,'0')+':00',code,day:true,probability})
+test('fixed Celsius scale clamps only the marker',()=>{
+  assert.deepEqual([-50,-40,-20,0,20,40,55].map(scalePercent),[0,0,25,50,75,100,100])
+})
+test('include both 07 and 19, ignore overnight storms and missing probabilities',()=>{
+  const s=daytime([hour(6,99,100),hour(7,0,10),hour(19,61,75),hour(20,95,98)])
+  assert.equal(s.code,61)
+  assert.equal(s.probability,75)
+  assert.equal(daytime([hour(12,3,null)]).probability,null)
+  assert.equal(daytime([hour(12,3,0)]).probability,0)
+})
+test('duration, probability and significant events change the daytime icon',()=>{
+  const dry=Array.from({length:7},(_,i)=>hour(10+i,0,0))
+  const wet=[hour(7,61,40),hour(8,63,40),hour(9,61,40)]
+  assert.equal(daytime([...dry,wet[0]]).code,0)
+  assert.equal(daytime([...dry,...wet]).code,61)
+  assert.equal(daytime([...dry,hour(18,71,85)]).code,71)
+  for(const code of [95,66,75,82]){
+    assert.equal(daytime([...dry,...wet,hour(18,code,30)]).code,code)
+  }
+})
+test('hourly probability uses median of available models',()=>{
+  const {hours}=parse({hourly:{time:['2026-12-28T08:00'],temperature_2m_gfs_seamless:[5],
+    precipitation_probability_gfs_seamless:[80],precipitation_probability_icon_seamless:[25],
+    precipitation_probability_ecmwf_ifs025:[70]}})
+  assert.equal(hours[0].probability,70)
+})
 test('retain individual weather codes even when the temperature is below freezing',()=>{
   const data=parse({timezone:'UTC',hourly:{
     time:['2026-12-27T17:00'],temperature_2m_icon_seamless:[-7],

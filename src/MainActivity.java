@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements LocationListener {
         c.setConnectTimeout(6000);
         c.setReadTimeout(9000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","Arcadian/0.4 Android org.trsteep.pogoda");
+        c.setRequestProperty("User-Agent","Arcadian/0.5 Android org.trsteep.pogoda");
         try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
             StringBuilder b=new StringBuilder();
             String line;
@@ -115,7 +115,7 @@ public class MainActivity extends Activity implements LocationListener {
                               Math.max(-90,lat-.38),Math.max(-180,lon-x),Math.min(90,lat+.38),Math.min(180,lon+x));break;
                         case "weather":
                             link="https://api.open-meteo.com/v1/forecast?latitude="+lat+"&longitude="+lon+
-                            "&hourly=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m&wind_speed_unit=ms&models=gfs_seamless,ecmwf_ifs025,icon_seamless&timezone=auto&forecast_days=6";break;
+                            "&hourly=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m,precipitation_probability&wind_speed_unit=ms&models=gfs_seamless,ecmwf_ifs025,icon_seamless&timezone=auto&forecast_days=6";break;
                         default: throw new IOException();
                     }
                     reply(id,fetch(link));

@@ -28,7 +28,8 @@ function parse(data){
     const best=temps.map((v,i)=>({i,d:valid(v)?Math.abs(v-t):Infinity}))
       .filter(o=>valid(codes[o.i])).sort((a,b)=>a.d-b.d)[0]
     const code=codes.find(c=>valid(c)&&codes.filter(x=>x===c).length>=2)??codes[best?.i]??null
-    return {time,t,temps,code,codes,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
+    const probability=median(values('precipitation_probability').filter(p=>p>=0&&p<=100))
+    return {time,t,temps,code,codes,probability,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
       humidity:mid('relative_humidity_2m'),wind:mid('wind_speed_10m'),
       dir:direction(values('wind_direction_10m'))}
   }).filter(h=>valid(h.t))
@@ -52,6 +53,46 @@ function station(list,city,now,elevation,t){
     .sort((a,b)=>a.score-b.score)[0]
 }
 const forecastDays=5
+function scalePercent(t){
+  return Math.max(0,Math.min(100,(t+40)*1.25))
+}
+function priority(code){
+  if(code>=95)return 4
+  if([56,57,66,67].includes(code))return 3
+  if([75,86,82,65].includes(code))return 2
+  return 0
+}
+function daytime(hours){
+  const windowHours=hours.filter(h=>{
+    const hour=Number(h.time.slice(11,13))
+    return hour>=7&&hour<=19
+  })
+  const chances=windowHours.map(h=>h.probability).filter(valid)
+  const probability=chances.length?Math.max(...chances):null
+  const groups=new Map()
+  for(const h of windowHours){
+    const c=h.code
+    if(!valid(c))continue
+    // Pool different intensities of the same precipitation type.
+    const rank=priority(c)
+    const kind=rank?c:c>=85||(c>=70&&c<80)?'snow':c>=60?'rain':c>=50?'drizzle':c
+    const group=groups.get(kind)||{rank,score:0,peak:0,h}
+    const p=(h.probability??50)/100
+    if(c>=50){
+      group.score+=p
+      if(p>group.peak)group.h=h
+      group.peak=Math.max(group.peak,p)
+    }else group.score++
+    groups.set(kind,group)
+  }
+  // A likely short shower or several wet hours outweigh fair intervals.
+  const events=[...groups.values()].filter(g=>g.rank||g.h.code>=50&&(g.peak>=.6||g.score>=1))
+  const candidates=events.length?events:[...groups.values()]
+  candidates.sort((a,b)=>b.rank-a.rank||b.score-a.score||b.peak-a.peak||b.h.code-a.h.code)
+  const code=candidates[0]?.h.code??null
+  const day=windowHours.some(h=>h.day)
+  return {code,day,probability}
+}
 const refreshInterval=15*60000
 function updateState(at,now,busy,failed){
   if(busy)return 'updating'
@@ -67,7 +108,7 @@ function summary(data,city,now){
     const hours=data.hours.filter(h=>h.time.startsWith(date))
     if(!hours.length)continue
     const ts=hours.map(h=>h.t)
-    const rep=hours.find(h=>h.time.endsWith('14:00'))||hours[Math.floor(hours.length/2)]
+    const rep=daytime(hours)
     days.push({date,tomorrow:i===1,hours,min:Math.min(...ts),max:Math.max(...ts),rep})
   }
   if(days[0]?.date!==key)return null
@@ -81,4 +122,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,scalePercent}

@@ -58,8 +58,8 @@ function icon(h){
   </svg>`
 }
 function dial({today,h,t}){
-  const limit=Math.max(40,Math.ceil(Math.abs(t)/10)*10)
-  const a=Math.PI*(t+limit)/(2*limit)
+  const limit=40,lo=scalePercent(today.min),hi=scalePercent(today.max)
+  const a=Math.PI*scalePercent(t)/100
   const rh=Math.max(0,Math.min(100,h.humidity))
   const angle=Math.PI*rh/100
   return `<svg class="dial" viewBox="-14 -19 378 246">
@@ -74,9 +74,12 @@ function dial({today,h,t}){
   </g>
   <g fill="#99eaff" font-size="12" text-anchor="middle"><text x="1" y="200">0%</text><text x="349" y="200">100%</text></g>
   <g fill="white" font-weight="600" font-size="15" text-anchor="middle"><text x="26" y="219">−${limit}°</text><text x="324" y="219">+${limit}°</text></g>
-  <path d="M20 176A155 155 0 0 1 330 176" fill="none" stroke="url(#heat)" stroke-width="11" stroke-linecap="round"/>
+  <g fill="none" stroke-width="11" stroke-linecap="round">
+    <path d="M20 176A155 155 0 0 1 330 176" stroke="#ffffff20"/>
+    <path d="M20 176A155 155 0 0 1 330 176" pathLength="100" stroke="url(#heat)" stroke-dasharray="${hi-lo} 101" stroke-dashoffset="-${lo}"/>
+  </g>
   ${Array.from({length:31},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-90} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
-  <circle cx="${175-155*Math.cos(a)}" cy="${176-155*Math.sin(a)}" r="10" fill="${thermal(t)}" stroke="white" stroke-width="4"/>
+  <circle cx="${175-155*Math.cos(a)}" cy="${176-155*Math.sin(a)}" r="7" fill="${thermal(t)}" stroke="white" stroke-width="3"/>
   <g transform="translate(143 43)">${icon(h).replace('<svg ','<svg width="64" height="64" ')}</g>
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
   <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text></g></svg>`
@@ -96,15 +99,19 @@ function chart({today,h}){
 }
 function future(days){
   if(!days.length)return ''
-  const min=Math.min(...days.map(d=>d.min)),range=Math.max(1,Math.max(...days.map(d=>d.max))-min)
-  const headings=`<div class="line headings"><i>↓ ${L.low}</i><b>↑ ${L.high}</b></div>`
+  const headings=`<div class="line headings"><span>07:00–19:00</span><span>${L.precip}</span><div class="range"><i>↓ ${L.low}</i><b>↑ ${L.high}</b></div></div>`
   return headings+days.map(d=>{
     const date=new Date(d.date+'T12:00Z')
     const label=d.tomorrow?L.tomorrow:date.toLocaleDateString(lang,{weekday:'long',timeZone:'UTC'})
     const stamp=date.toLocaleDateString(lang,{day:'numeric',month:'short',timeZone:'UTC'})
-    return `<div class="line"><span>${label}<small>${stamp}</small></span>${icon(d.rep)}<i aria-label="${L.low} ${deg(d.min)}">${deg(d.min)}</i>
-    <div class="scale"><span style="left:${(d.min-min)*100/range}%;width:${(d.max-d.min)*100/range}%"></span></div><b>${deg(d.max)}</b></div>`
+    const lo=scalePercent(d.min),hi=scalePercent(d.max)
+    const chance=valid(d.rep.probability)?Math.round(d.rep.probability)+'%':'—'
+    return `<div class="line"><span>${label}<small>${stamp}</small></span>
+      <span class="chance">${icon(d.rep)}<small>${chance}</small></span>
+      <div class="range"><i aria-label="${L.low} ${deg(d.min)}">${deg(d.min)}</i><b aria-label="${L.high} ${deg(d.max)}">${deg(d.max)}</b>
+      <div class="scale"><span style="left:min(${lo}%,calc(100% - 2px));width:${hi-lo}%;background:linear-gradient(90deg,${thermal(d.min)},${thermal(d.max)})"></span></div></div></div>`
   }).join('')
+    +'<div class="line axis"><div class="range"><span>−40°</span><span>0°</span><span>+40°</span></div></div>'
 }
 
 const pending=new Map(),loading=new Set(),errors=new Set()
@@ -202,7 +209,7 @@ function render(){
     ${dial(s)}<div class="condition">${condition(h.code)}</div>
     <div class="stats">${metrics.map(([label,value],i)=>`<div>${metricIcons[i]}<small>${label}</small>${value}</div>`).join('')}</div>
     <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
-    <section class="future"><h2>${L.next}</h2>${future(days)}${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
+    <section class="future"><h2>${L.next}</h2>${future(days)}<small class="legend">${L.peak}</small>${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
     <details><summary>${temps.length} ${L.models}${obs?' · '+L.station+' '+esc(obs.icaoId):''}</summary>
     <p>${h.temps.map((v,i)=>{
       const code=h.codes?.[i]
@@ -212,7 +219,7 @@ function render(){
     ${obs?L.report+' '+esc(obs.icaoId)+' ('+deg(obs.temp)+', '+Math.round(obs.km)+' '+L.km+', '+Math.floor(obs.age)+' '+L.age+'). '+L.weight:L.noReport}
     ${L.chart}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.4 β</footer>`
+    <footer>${L.updated} ${stamp.slice(11)} ${L.local}<br>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
@@ -264,7 +271,7 @@ async function refresh(force=false){
 }
 async function fetchCity(c,force){
   const id=key(c),old=read(id)
-  if(loading.has(id)||(!force&&old&&Date.now()-old.at<refreshInterval&&summary(old,c,Date.now())?.days.length===forecastDays)){
+  if(loading.has(id)||(!force&&old&&old.hours[0]?.probability!==undefined&&Date.now()-old.at<refreshInterval&&summary(old,c,Date.now())?.days.length===forecastDays)){
     updateView(id)
     return
   }
