@@ -84,6 +84,8 @@ function sunPoint(fraction,r=174){
 }
 function solarArc(sun){
   const [x,y]=sunPoint(sun.position)
+  const inBlue=sun.blueBands.some(b=>b.start<=sun.position&&sun.position<=b.end)
+  const elapsed=`M175 176 L${sunPoint(midnightLeft-.01,200)} A200 200 0 ${sun.position-midnightLeft+.01>1?1:0} 1 ${sunPoint(sun.position,200)} Z`
   const arc=(a,b)=>`M${sunPoint(a)} A174 174 0 ${b-a>1?1:0} 1 ${sunPoint(b)}`
   const daylight=sun.daylight.map(([a,b])=>`<path d="${arc(a,b)}" stroke="url(#daylight)"/>`).join('')
   const middle=Math.min(1,.68+Math.max(...sun.heights)/90)
@@ -96,6 +98,19 @@ function solarArc(sun){
       <stop stop-color="${colors[0]}"/><stop offset=".5" stop-color="${colors[1]}"/><stop offset="1" stop-color="${colors[2]}"/>
     </linearGradient>`)
     return `<path d="${arc(start,end)}" fill="none" stroke="url(#gold${i})" stroke-width="7" stroke-linecap="round"/>`
+  }).join('')
+  const blue=sun.blueBands.map(b=>
+    `<path d="M${sunPoint(b.start)} A174 174 0 ${b.end-b.start>1?1:0} 1 ${sunPoint(b.end)}" fill="none" stroke="#48d9ff" stroke-width="8" stroke-linecap="round"/>`
+  ).join('')
+  const blueLabels=sun.blueBands.map(({start,end,since,until})=>{
+    const mid=(start+end)/2,left=mid<=.5
+    const [px,py]=sunPoint(mid,188)
+    const tx=left?Math.max(-10,px-5):Math.min(360,px+5)
+    const ty=mid<0||mid>1?Math.max(211,Math.min(231,py)):Math.max(-2,Math.min(142,py))
+    return `<g fill="#8ceaff" font-size="13" font-weight="600" text-anchor="${left?'end':'start'}" role="img" aria-label="${L.blueHour} ${since}–${until}">
+      <path d="M${sunPoint(mid,167)} L${sunPoint(mid,182)}" stroke="#92eeff" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="${tx}" y="${ty-3}">${since}</text><text x="${tx}" y="${ty+12}">${until}</text>
+    </g>`
   }).join('')
   const dividers=sun.bands.flatMap(b=>[[b.start,b.since],[b.end,b.until]])
     .filter(([f])=>f>midnightLeft&&f<midnightRight&&f!==0&&f!==1)
@@ -112,13 +127,20 @@ function solarArc(sun){
       <stop stop-color="#ffaf50"/><stop offset=".5" stop-color="#fff8d9" stop-opacity="${middle}"/><stop offset="1" stop-color="#ffaf50"/>
     </linearGradient><linearGradient id="night" gradientUnits="userSpaceOnUse" x1="0" y1="176" x2="0" y2="263">
       <stop stop-color="#a499ec"/><stop offset="1" stop-color="#5065ac"/>
-    </linearGradient></defs>
+    </linearGradient>
+    <mask id="sunProgress" maskUnits="userSpaceOnUse" x="-15" y="-15" width="380" height="300">
+      <rect x="-15" y="-15" width="380" height="300" fill="white" opacity=".34"/>
+      <path d="${elapsed}" fill="white"/>
+    </mask></defs>
+    <g mask="url(#sunProgress)">
     <g fill="none" stroke-linecap="round" stroke-width="5">
       <path d="${arc(midnightLeft,midnightRight)}" stroke="url(#night)"/>
       ${daylight}
     </g>
-    ${bands}${dividers}
-    <circle cx="${x}" cy="${y}" r="12" fill="#12263c" opacity=".85"/>
+    ${bands}${blue}
+    </g>
+    ${dividers}${blueLabels}
+    <circle cx="${x}" cy="${y}" r="12" fill="#12263c" stroke="${inBlue?'#50ddff':'none'}" stroke-width="2.5"/>
     <circle cx="${x}" cy="${y}" r="8" fill="#ff6800" stroke="white" stroke-width="3"/>
     <g fill="#ffdc92" font-size="13" font-weight="600">
       <text x="-12" y="181" text-anchor="end">${sun.reversed?sun.set:sun.rise}</text><text x="362" y="181">${sun.reversed?sun.rise:sun.set}</text>
@@ -141,9 +163,8 @@ function dial({today,h,t},sun){
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
   <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text>
   <text x="175" y="218" font-size="18" font-weight="500">${condition(h.code)}</text>
-  <text x="175" y="240" fill="#ffbc66" font-size="13">${[sun.polar&&L[sun.polar],sun.golden.length?L.golden:''].filter(Boolean).join(' · ')}</text>
-  <text x="175" y="258" fill="#ffe1ae" font-size="14">${sun.golden.join('  ·  ')}</text>
-  <text x="175" y="281" fill="#d7eafe" font-size="13">${L.sunHeight} ${sun.altitude.toLocaleString(lang,{maximumFractionDigits:1})}°</text></g></svg>`
+  <text x="175" y="245" fill="#d7eafe" font-size="14">${L.sunHeight} ${sun.altitude.toLocaleString(lang,{maximumFractionDigits:1})}°</text>
+  ${sun.polar?`<text x="175" y="269" fill="#ffbc66" font-size="13">${L[sun.polar]}</text>`:''}</g></svg>`
 }
 function chart({today,h}){
   const x=i=>i*55+28, w=today.hours.length*55, y=t=>67-33*(t-today.min)/Math.max(1,today.max-today.min)
@@ -282,7 +303,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.5 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.6 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html

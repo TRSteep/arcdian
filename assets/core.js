@@ -87,17 +87,23 @@ function solarDay(city,zone,now){
   }
   const start=midnight(0),end=midnight(1)
   const horizon=-0.833
-  const ranges=[]
+  const ranges=[],blueRanges=[]
   let rise=null,set=null,previous=solarHeight(city,start)
   const startsInDay=previous>=horizon
   let gold=startsInDay&&previous<6?start:null
+  let blue=previous>=-6&&previous< -4?start:null
   const step=300000
   for(let t=start+step;t<=end;t+=step){
     const height=solarHeight(city,t)
-    for(const level of [horizon,6]){
+    for(const level of [-6,-4,horizon,6]){
       if((previous<level)===(height<level))continue
       const up=height>previous
       const at=t-step+step*(level-previous)/(height-previous)
+      if(level===-6||level===-4){
+        if(up===(level===-6))blue=at
+        else if(blue!==null){blueRanges.push([blue,at]);blue=null}
+        continue
+      }
       if(level===horizon){
         if(up)rise=at
         else set=at
@@ -108,6 +114,7 @@ function solarDay(city,zone,now){
     previous=height
   }
   if(gold!==null)ranges.push([gold,end])
+  if(blue!==null)blueRanges.push([blue,end])
   const polar=rise===null&&set===null?(previous<horizon?'polarNight':'polarDay'):null
   const project=solarScale(start,rise,set,end)
   const position=project(now)
@@ -115,13 +122,14 @@ function solarDay(city,zone,now){
   const fraction=altitude>=horizon?position:null
   const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
   const heights=Array.from({length:41},(_,i)=>solarHeight(city,start+(end-start)*i/40))
-  const bands=ranges.map(([a,b])=>({start:project(a),end:project(b),since:clock(a),until:clock(b)}))
+  const toBand=([a,b])=>({start:project(a),end:project(b),since:clock(a),until:clock(b)})
+  const bands=ranges.map(toBand)
+  const blueBands=blueRanges.map(toBand)
   const daylight=[]
   if(startsInDay)daylight.push([midnightLeft,set===null?midnightRight:project(set)])
   if(rise!==null)daylight.push([project(rise),set>rise?project(set):midnightRight])
   return {rise:clock(rise),set:clock(set),reversed:set!==null&&rise!==null&&set<rise,
-    daylight,polar,fraction,heights,bands,position,altitude,
-    golden:bands.map(b=>b.since+'–'+b.until)}
+    daylight,polar,fraction,heights,bands,blueBands,position,altitude}
 }
 function station(list,city,now,elevation,t){
   const rad=Math.PI/180
