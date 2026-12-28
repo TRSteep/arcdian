@@ -42,6 +42,32 @@ function localTime(zone,ms){
   const v=Object.fromEntries(parts.map(p=>[p.type,p.value]))
   return v.year+'-'+v.month+'-'+v.day+'T'+v.hour+':'+v.minute
 }
+function cityClock(zone,now){
+  if(!zone)return null
+  try{
+    const local=localTime(zone,now)
+    const offset=Math.round((Date.parse(local+'Z')-Math.floor(now/60000)*60000)/60000)
+    const minutes=Math.abs(offset)
+    const suffix=minutes%60?':'+String(minutes%60).padStart(2,'0'):''
+    return {offset,text:local.slice(11)+' · UTC'+(offset<0?'−':'+')+Math.floor(minutes/60)+suffix}
+  }catch{return null}
+}
+function orderedCities(entries,mode,language){
+  if(mode==='manual')return entries.slice()
+  const {compare}=new Intl.Collator(language,{sensitivity:'base',numeric:true})
+  return entries.slice().sort((a,b)=>{
+    if(mode==='timezone'){
+      const diff=(b.clock?.offset??-Infinity)-(a.clock?.offset??-Infinity)
+      if(diff)return diff
+    }
+    if(mode==='byCountry'){
+      if(Boolean(a.country)!==Boolean(b.country))return a.country?-1:1
+      const diff=compare(a.country||'',b.country||'')
+      if(diff)return diff
+    }
+    return compare(a.name,b.name)
+  })
+}
 // Approximate geometric altitude from the Sun's ecliptic longitude and sidereal time.
 function solarHeight({lat,lon},ms){
   const rad=Math.PI/180
@@ -223,4 +249,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight,solarScale}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight,solarScale,cityClock,orderedCities}

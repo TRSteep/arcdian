@@ -5,6 +5,9 @@ let lang=localStorage.language||preferred
 if(!Object.prototype.hasOwnProperty.call(locales,lang))lang='en'
 let L=locales[lang]
 const picker=$('#language')
+const sortModes=['manual','timezone','byCity','byCountry']
+let sortMode=sortModes.includes(localStorage.cityOrder)?localStorage.cityOrder:'manual'
+let moving=false
 for(const [code,labels] of Object.entries(locales))picker.add(new Option(labels.language,code))
 function translate(){
   document.documentElement.lang=lang
@@ -15,6 +18,9 @@ function translate(){
   $('input').setAttribute('aria-label',L.find)
   $('form button').textContent=L.search
   $('#locate').textContent='◎　'+L.locate
+  $('#sort').setAttribute('aria-label',L.sort)
+  $('#sort').replaceChildren(...sortModes.map(mode=>new Option(L[mode],mode)))
+  $('#sort').value=sortMode
 }
 translate()
 picker.onchange=()=>{
@@ -232,6 +238,10 @@ const key=c=>c.lat.toFixed(3)+','+c.lon.toFixed(3)
 const read=k=>JSON.parse(localStorage.getItem(k)||'null')
 let cities=read('cities')||[],city=cities.find(c=>key(c)===read('selected'))||cities[0]
 const labelFor=c=>c.labels?.[lang]?.name||c.name
+function countryFor(c){
+  return c.labels?.[lang]?.country||c.country||Object.values(c.labels||{}).find(v=>v.country)?.country||
+    (c.info?.includes(', ')?c.info.split(', ').pop():'')
+}
 function cityLabel(v){
   return {name:v.name,info:[v.admin1,v.country].filter(Boolean).join(', '),country:v.country}
 }
@@ -255,9 +265,11 @@ async function localize(c){
     }
     if(!v?.name||!cities.includes(c))return
     if(v.id)c.geoId=v.id
+    if(v.timezone)c.zone=v.timezone
     c.labels={...c.labels,[language]:cityLabel(v)}
     save()
     if(language!==lang)return
+    if(!$('#places').hidden&&sortMode!=='manual')return drawSaved()
     const caption=document.getElementById('label-'+id)
     if(caption)caption.innerHTML=cityCaption(c)
     if(city===c&&!$('#home').hidden)render()
@@ -265,7 +277,8 @@ async function localize(c){
   finally{translating.delete(request)}
 }
 function cityCaption(c){
-  return `${esc(labelFor(c))}<small>${esc(info(c))}</small>`
+  const subtitle=sortMode==='byCountry'&&cities.includes(c)?countryFor(c)||info(c):info(c)
+  return `${esc(labelFor(c))}<small>${esc(subtitle)}</small>`
 }
 function info(c){
   const label=c.labels?.[lang]
@@ -305,7 +318,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.7 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.8 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
@@ -341,7 +354,7 @@ async function refresh(force=false){
     if(city)await fetchCity(city,force)
     return
   }
-  cities.forEach(c=>updateView(key(c)))
+  if(sortMode==='timezone')drawSaved()
   if(scanning)return
   scanning=true
   try{
@@ -369,6 +382,12 @@ async function fetchCity(c,force){
     if(!summary(data,c,data.at))throw Error()
     if(!cities.some(v=>key(v)===id))return
     localStorage.setItem(id,JSON.stringify(data))
+    const saved=cities.find(v=>key(v)===id)
+    if(saved.zone!==data.zone){
+      saved.zone=data.zone
+      save()
+      if(!$('#places').hidden&&sortMode==='timezone')drawSaved()
+    }
     updateView(id)
     const rows=await metar
     data.stations=Array.isArray(rows)?rows.map(({icaoId,lat,lon,temp,obsTime,elev})=>({icaoId,lat,lon,temp,obsTime,elev})):[]
@@ -381,6 +400,7 @@ async function fetchCity(c,force){
   }
 }
 function select(c){
+  moving=false
   locationToken++;searchToken++
   if(!cities.some(v=>key(v)===key(c)))cities.push(c)
   else cities=cities.map(v=>key(v)===key(c)?c:v)
@@ -391,16 +411,38 @@ function select(c){
   window.scrollTo(0,0);refresh()
   localize(c)
 }
-function row(c,remove){
+function row(c,remove,clock){
   const box=document.createElement('div')
   box.className='place'+(city&&key(city)===key(c)?' active':'')
   box.innerHTML=`<button>${cityCaption(c)}</button>`
   box.firstChild.onclick=()=>select(c)
   if(remove){
+    if(moving){
+      const index=cities.indexOf(c)
+      box.firstChild.disabled=true
+      for(const delta of [-1,1]){
+        const target=index+delta
+        const button=document.createElement('button')
+        button.className='move'
+        button.disabled=target<0||target>=cities.length
+        button.textContent=delta<0?'↑':'↓'
+        button.setAttribute('aria-label',(delta<0?L.up:L.down)+' '+labelFor(c))
+        button.onclick=()=>{
+          cities.splice(index,1)
+          cities.splice(target,0,c)
+          save()
+          drawSaved()
+          $('#saved').children[target].scrollIntoView({block:'nearest'})
+        }
+        box.append(button)
+      }
+      return box
+    }
     const tile=document.createElement('span')
     tile.id='wx-'+key(c)
     tile.className='weather'
-    box.firstChild.innerHTML=`<span><span id="label-${key(c)}">${box.firstChild.innerHTML}</span><small id="status-${key(c)}" class="sync"></small></span>`
+    const local=sortMode==='timezone'?`<small class="clock">${clock?.text||'—'}</small>`:''
+    box.firstChild.innerHTML=`<span><span id="label-${key(c)}">${box.firstChild.innerHTML}</span>${local}<small id="status-${key(c)}" class="sync"></small></span>`
     box.firstChild.append(tile)
     const b=document.createElement('button')
     b.textContent='×';b.setAttribute('aria-label',L.remove+' '+labelFor(c))
@@ -415,16 +457,39 @@ function row(c,remove){
   }
   return box
 }
+function drawSaved(){
+  $('#ordering').hidden=cities.length<2
+  $('#reorder').textContent=moving?L.done:L.reorder
+  $('#reorder').setAttribute('aria-pressed',String(moving))
+  $('#sort').value=sortMode
+  const now=Date.now()
+  const entries=cities.map(c=>({
+    c,name:labelFor(c),country:countryFor(c),
+    clock:sortMode==='timezone'?cityClock(c.zone||read(key(c))?.zone,now):null
+  }))
+  const list=orderedCities(entries,sortMode,lang)
+  $('#saved').replaceChildren(...list.map(({c,clock})=>row(c,true,clock)))
+  if(!cities.length)$('#saved').textContent=L.choose
+  if(!moving)cities.forEach(c=>updateView(key(c)))
+}
+function changeOrder(mode,edit){
+  sortMode=mode
+  localStorage.cityOrder=mode
+  moving=edit
+  drawSaved()
+}
+$('#sort').onchange=()=>changeOrder($('#sort').value,false)
+$('#reorder').onclick=()=>changeOrder('manual',!moving)
 function places(){
   $('#home').hidden=true;$('#places').hidden=false;$('#return').hidden=!city
-  $('#saved').replaceChildren(...cities.map(c=>row(c,true)))
+  if(sortMode!=='timezone')drawSaved()
   refresh()
   cities.forEach(localize)
-  if(!cities.length)$('#saved').textContent=L.choose
   window.scrollTo(0,0)
 }
 function back(){
-  if(!$('#places').hidden&&city)select(city)
+  if(moving)changeOrder('manual',false)
+  else if(!$('#places').hidden&&city)select(city)
   else Android.exit()
 }
 $('#return').onclick=back
@@ -440,7 +505,7 @@ $('form').onsubmit=async e=>{
       if(token!==searchToken)return
       for(const v of rows||[]){
         if(!v.name||results.some(c=>v.id&&v.id===c.geoId||distance(c,v)<.5))continue
-        results.push({lat:v.latitude,lon:v.longitude,name:v.name,geoId:v.id,labels:{[language]:cityLabel(v)}})
+        results.push({lat:v.latitude,lon:v.longitude,name:v.name,geoId:v.id,zone:v.timezone,labels:{[language]:cityLabel(v)}})
       }
       if(results.length)r.replaceChildren(...results.map(c=>row(c)))
     }

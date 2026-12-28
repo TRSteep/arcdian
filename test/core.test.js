@@ -4,6 +4,20 @@ const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
 const {daytime,dialDegrees,forecastScale}=require('../assets/core')
 const {solarDay,solarScale}=require('../assets/core')
+const {cityClock,orderedCities}=require('../assets/core')
+test('New Year order includes date line, fractional offsets and unknown zones',()=>{
+  const entries=['Pacific/Pago_Pago','Asia/Kathmandu','Pacific/Kiritimati','Europe/London','invalid'].map(name=>({name,clock:cityClock(name,now)}))
+  assert.deepEqual(orderedCities(entries,'timezone','en').map(e=>e.clock?.offset),[840,345,0,-660,undefined])
+  assert.equal(entries[1].clock.text,'02:50 · UTC+5:45')
+  assert.equal(cityClock('Europe/London',Date.UTC(2026,6,1)).offset,60)
+})
+test('city and country use locale order without altering manual order',()=>{
+  const entries=[{name:'Уфа',country:'Россия'},{name:'Ереван',country:'Армения'},{name:'Астрахань',country:'Россия'},{name:'Б',country:''}]
+  const sorted=mode=>orderedCities(entries,mode,'ru').map(v=>v.name)
+  assert.deepEqual(sorted('byCity'),['Астрахань','Б','Ереван','Уфа'])
+  assert.deepEqual(sorted('byCountry'),['Ереван','Астрахань','Уфа','Б'])
+  assert.deepEqual(sorted('manual'),['Уфа','Ереван','Астрахань','Б'])
+})
 test('each night extension occupies 30 degrees regardless of daylight duration',()=>{
   for(const [rise,set,end] of [[4,22,24],[10,16,24],[6,18,23],[7,19,25]]){
     const scale=solarScale(0,rise,set,end)
