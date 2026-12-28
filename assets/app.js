@@ -83,46 +83,57 @@ function sunPoint(fraction,r=174){
   return [175-r*Math.cos(Math.PI*fraction),176-r*Math.sin(Math.PI*fraction)]
 }
 function solarArc(sun){
-  const night=sun.fraction===null
   const [x,y]=sunPoint(sun.position)
-  const daylight=sun.polar==='polarNight'?['#685989','#96a0cc','#685989']:['#ffaf50','#fff8d9','#ffaf50']
+  const arc=(a,b)=>`M${sunPoint(a)} A174 174 0 ${b-a>1?1:0} 1 ${sunPoint(b)}`
+  const daylight=sun.daylight.map(([a,b])=>`<path d="${arc(a,b)}" stroke="url(#daylight)"/>`).join('')
   const middle=Math.min(1,.68+Math.max(...sun.heights)/90)
   const gradients=[]
   const bands=sun.bands.map(({start,end},i)=>{
     const [x1,y1]=sunPoint(start),[x2,y2]=sunPoint(end)
-    const colors=start===0&&end===1?['#ff642e','#ffe48a','#ff642e']:
-      start===0?['#ff5724','#ff9f21','#ffe176']:['#ffe176','#ff9f21','#ff5724']
+    const colors=start<=0&&end>=1?['#ff642e','#ffe48a','#ff642e']:
+      start<=0?['#ff5724','#ff9f21','#ffe176']:['#ffe176','#ff9f21','#ff5724']
     gradients.push(`<linearGradient id="gold${i}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
       <stop stop-color="${colors[0]}"/><stop offset=".5" stop-color="${colors[1]}"/><stop offset="1" stop-color="${colors[2]}"/>
     </linearGradient>`)
-    return `<path d="M${x1} ${y1} A174 174 0 0 1 ${x2} ${y2}" fill="none" stroke="url(#gold${i})" stroke-width="7" stroke-linecap="round"/>`
+    return `<path d="${arc(start,end)}" fill="none" stroke="url(#gold${i})" stroke-width="7" stroke-linecap="round"/>`
   }).join('')
-  const dividers=sun.bands.flatMap(b=>[b.start,b.end]).filter(f=>f>0&&f<1).map(f=>
-    `<path d="M${sunPoint(f,167)} L${sunPoint(f,181)}" stroke="#142a43" stroke-width="5" stroke-linecap="round"/>
-     <path d="M${sunPoint(f,168)} L${sunPoint(f,180)}" stroke="#ffe1aa" stroke-width="2" stroke-linecap="round"/>`
-  ).join('')
+  const dividers=sun.bands.flatMap(b=>[[b.start,b.since],[b.end,b.until]])
+    .filter(([f])=>f>midnightLeft&&f<midnightRight&&f!==0&&f!==1)
+    .map(([f,time])=>{
+      const [tx,ty]=sunPoint(f,191)
+      const left=f<=.5
+      const labelX=left?Math.max(-10,tx-5):Math.min(360,tx+5)
+      return `<path d="M${sunPoint(f,167)} L${sunPoint(f,181)}" stroke="#142a43" stroke-width="5" stroke-linecap="round"/>
+        <path d="M${sunPoint(f,168)} L${sunPoint(f,180)}" stroke="#ffe1aa" stroke-width="2" stroke-linecap="round"/>
+        <text x="${labelX}" y="${ty+4}" text-anchor="${left?'end':'start'}" fill="#ffcd76" font-size="13" font-weight="600">${time}</text>`
+    }).join('')
   return `<g role="img" aria-label="${L.rise} ${sun.rise}, ${L.set} ${sun.set}">
-    <defs>${gradients}<linearGradient id="daylight">
-      <stop stop-color="${daylight[0]}"/><stop offset=".5" stop-color="${daylight[1]}" stop-opacity="${middle}"/><stop offset="1" stop-color="${daylight[2]}"/>
+    <defs>${gradients}<linearGradient id="daylight" gradientUnits="userSpaceOnUse" x1="1" y1="176" x2="349" y2="176">
+      <stop stop-color="#ffaf50"/><stop offset=".5" stop-color="#fff8d9" stop-opacity="${middle}"/><stop offset="1" stop-color="#ffaf50"/>
+    </linearGradient><linearGradient id="night" gradientUnits="userSpaceOnUse" x1="0" y1="176" x2="0" y2="263">
+      <stop stop-color="#a499ec"/><stop offset="1" stop-color="#5065ac"/>
     </linearGradient></defs>
-    <path d="M1 176A174 174 0 0 1 349 176" fill="none" stroke="url(#daylight)" stroke-linecap="round" stroke-width="5"/>
+    <g fill="none" stroke-linecap="round" stroke-width="5">
+      <path d="${arc(midnightLeft,midnightRight)}" stroke="url(#night)"/>
+      ${daylight}
+    </g>
     ${bands}${dividers}
-    ${night?`<path d="M${sunPoint(sun.position<0?0:1)} A174 174 0 0 ${sun.position<0?0:1} ${x} ${y}" fill="none" stroke="#ffbf79" stroke-width="2.5" stroke-dasharray="4 4"/>`:''}
     <circle cx="${x}" cy="${y}" r="12" fill="#12263c" opacity=".85"/>
     <circle cx="${x}" cy="${y}" r="8" fill="#ff6800" stroke="white" stroke-width="3"/>
     <g fill="#ffdc92" font-size="13" font-weight="600">
-      <text x="-10" y="181" text-anchor="end">${sun.rise}</text><text x="360" y="181">${sun.set}</text>
+      <text x="-12" y="181" text-anchor="end">${sun.reversed?sun.set:sun.rise}</text><text x="362" y="181">${sun.reversed?sun.rise:sun.set}</text>
+      <text x="9" y="268" text-anchor="end" fill="#becbff">00:00</text><text x="341" y="268" fill="#becbff">00:00</text>
     </g>
   </g>`
 }
 function dial({today,h,t},sun){
   const [x,y]=arcPoint(t)
-  return `<svg class="dial" viewBox="-53 -19 456 312">
+  return `<svg class="dial" viewBox="-53 -27 456 320">
   ${solarArc(sun)}
   ${temperatureArc(today.min,today.max)}
   <g fill="#d7eafe" font-size="14" text-anchor="middle">
     <text x="64" y="181">−30°</text><text x="286" y="181">+30°</text>
-    <text x="41" y="279">−50°</text><text x="309" y="279">+50°</text>
+    <text x="49" y="283">−50°</text><text x="301" y="283">+50°</text>
   </g>
   ${Array.from({length:41},(_,i)=>`<path d="M175 35v${i%5?4:9}" transform="rotate(${i*6-120} 175 176)" stroke="#d6f3ff" opacity="${i%5?.32:.65}" stroke-width="1.4"/>`).join('')}
   ${marker(x,y,thermal(t))}
@@ -271,7 +282,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.4 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.5 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html

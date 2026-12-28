@@ -55,6 +55,27 @@ function solarHeight({lat,lon},ms){
   const sinH=Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(angle)
   return Math.asin(Math.max(-1,Math.min(1,sinH)))/rad
 }
+// Fractions of a half-turn. The lower extensions each span 30 degrees.
+const midnightLeft=-1/6,midnightRight=1+1/6
+function solarScale(start,rise,set,end){
+  const anchors=[[start,midnightLeft]]
+  if(rise!==null&&set!==null&&set<rise){
+    anchors.push([set,0],[rise,1])
+  }else{
+    if(rise!==null)anchors.push([rise,0])
+    if(set!==null)anchors.push([set,1])
+  }
+  anchors.push([end,midnightRight])
+  return time=>{
+    if(time<=start)return midnightLeft
+    for(let i=1;i<anchors.length;i++){
+      const [a,lo]=anchors[i-1],[b,hi]=anchors[i]
+      if(time===b)return hi
+      if(time<b)return lo+(hi-lo)*(time-a)/(b-a)
+    }
+    return midnightRight
+  }
+}
 function solarDay(city,zone,now){
   const date=localTime(zone,now).slice(0,10)
   // Resolve both midnights independently, including 23/25-hour days.
@@ -68,53 +89,38 @@ function solarDay(city,zone,now){
   const horizon=-0.833
   const ranges=[]
   let rise=null,set=null,previous=solarHeight(city,start)
-  let gold=previous>=-4&&previous<6?start:null
+  const startsInDay=previous>=horizon
+  let gold=startsInDay&&previous<6?start:null
   const step=300000
   for(let t=start+step;t<=end;t+=step){
     const height=solarHeight(city,t)
-    for(const level of [-4,horizon,6]){
+    for(const level of [horizon,6]){
       if((previous<level)===(height<level))continue
       const up=height>previous
       const at=t-step+step*(level-previous)/(height-previous)
       if(level===horizon){
         if(up)rise=at
         else set=at
-      }else if(up===(level===-4))gold=at
+      }
+      if(up===(level===horizon))gold=at
       else if(gold!==null){ranges.push([gold,at]);gold=null}
     }
     previous=height
   }
   if(gold!==null)ranges.push([gold,end])
   const polar=rise===null&&set===null?(previous<horizon?'polarNight':'polarDay'):null
-  const from=rise??start,to=set??end
-  const dayLength=end-start
-  const span=to>from?to-from:to+dayLength-from
-  const elapsed=now-from+(now<from&&to<from?dayLength:0)
-  const fraction=polar==='polarNight'||elapsed<0||elapsed>span?null:elapsed/span
+  const project=solarScale(start,rise,set,end)
+  const position=project(now)
   const altitude=solarHeight(city,now)
-  const ascending=solarHeight(city,now+30000)>altitude
-  // Compress the below-horizon portion into a short extension at either end.
-  const extension=Math.sqrt(Math.max(0,(horizon-altitude)/(90+horizon)))/6
-  const position=fraction??(ascending?-extension:1+extension)
+  const fraction=altitude>=horizon?position:null
   const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
-  const heights=Array.from({length:41},(_,i)=>solarHeight(city,from+span*i/40))
-  // Clip the photography windows to the visible part of the solar arc.
-  const bands=[]
-  if(polar!=='polarNight'){
-    for(const shift of to<from?[0,dayLength]:[0]){
-      for(const [a,b] of ranges){
-        const left=Math.max(from,a+shift),right=Math.min(from+span,b+shift)
-        if(right<=left)continue
-        const startFraction=(left-from)/span,endFraction=(right-from)/span
-        const last=bands[bands.length-1]
-        if(last&&last.end===startFraction){
-          last.end=endFraction
-          last.until=clock(right-shift)
-        }else bands.push({start:startFraction,end:endFraction,since:clock(left-shift),until:clock(right-shift)})
-      }
-    }
-  }
-  return {rise:clock(rise),set:clock(set),polar,fraction,heights,bands,position,altitude,
+  const heights=Array.from({length:41},(_,i)=>solarHeight(city,start+(end-start)*i/40))
+  const bands=ranges.map(([a,b])=>({start:project(a),end:project(b),since:clock(a),until:clock(b)}))
+  const daylight=[]
+  if(startsInDay)daylight.push([midnightLeft,set===null?midnightRight:project(set)])
+  if(rise!==null)daylight.push([project(rise),set>rise?project(set):midnightRight])
+  return {rise:clock(rise),set:clock(set),reversed:set!==null&&rise!==null&&set<rise,
+    daylight,polar,fraction,heights,bands,position,altitude,
     golden:bands.map(b=>b.since+'–'+b.until)}
 }
 function station(list,city,now,elevation,t){
@@ -209,4 +215,4 @@ function summary(data,city,now){
   today.max=Math.max(today.max,t)
   return {today,days,h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight}
+if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight,solarScale}

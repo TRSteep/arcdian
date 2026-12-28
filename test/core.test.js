@@ -3,7 +3,22 @@ const {parse,summary,direction,station,median,localTime}=require('../assets/core
 const now=Date.parse('2026-12-26T21:05Z'), city={lat:55.75,lon:37.62}
 const obs={...city,icaoId:'TEST',temp:3,obsTime:now/1000,elev:120}
 const {daytime,dialDegrees,forecastScale}=require('../assets/core')
-const {solarDay}=require('../assets/core')
+const {solarDay,solarScale}=require('../assets/core')
+test('each night extension occupies 30 degrees regardless of daylight duration',()=>{
+  for(const [rise,set,end] of [[4,22,24],[10,16,24],[6,18,23],[7,19,25]]){
+    const scale=solarScale(0,rise,set,end)
+    const points=[0,rise/2,rise,(rise+set)/2,set,(set+end)/2,end]
+    assert.deepEqual(points.map(t=>Math.round(180*scale(t))),[-30,-15,0,90,180,195,210])
+  }
+})
+test('Ufa marker resets at local midnight, not UTC midnight',()=>{
+  const get=ms=>solarDay({lat:54.74,lon:55.97},'Asia/Yekaterinburg',ms)
+  const midnight=Date.parse('2026-12-28T19:00Z')
+  assert.ok(get(midnight-1000).position>1.166)
+  assert.equal(get(midnight).position,-1/6)
+  assert.equal(get(midnight).bands[0].until,'10:52')
+  assert.equal(get(midnight).bands[1].since,'15:44')
+})
 test('London solar arc, photography windows and night',()=>{
   const sun=hour=>solarDay({lat:51.51,lon:-.13},'Europe/London',Date.UTC(2026,11,28,hour))
   const noon=sun(12)

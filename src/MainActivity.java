@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements LocationListener {
         c.setConnectTimeout(6000);
         c.setReadTimeout(9000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","Arcadian/0.5.4 Android org.trsteep.pogoda");
+        c.setRequestProperty("User-Agent","Arcadian/0.5.5 Android org.trsteep.pogoda");
         try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
             StringBuilder b=new StringBuilder();
             String line;
