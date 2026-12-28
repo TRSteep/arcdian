@@ -18,6 +18,10 @@ test('London solar arc, photography windows and night',()=>{
   assert.ok(sun(15).fraction>noon.bands[1].start)
   assert.equal(sun(7).fraction,null)
   assert.equal(sun(16).fraction,null)
+  assert.ok(sun(7).position<0)
+  assert.ok(sun(16).position>1)
+  assert.equal(noon.position,noon.fraction)
+  assert.ok(sun(16).altitude<0)
 })
 test('polar day and night do not show midnight as sunrise',()=>{
   const sun=month=>solarDay({lat:69.65,lon:18.96},'Europe/Oslo',Date.UTC(2026,month,21,12))
@@ -25,6 +29,7 @@ test('polar day and night do not show midnight as sunrise',()=>{
   assert.equal(sun(5).rise,'—')
   assert.equal(sun(11).polar,'polarNight')
   assert.equal(sun(11).fraction,null)
+  assert.ok(Number.isFinite(sun(11).position))
   assert.deepEqual(sun(11).bands,[])
 })
 test('low winter sun can remain golden for the entire daylight arc',()=>{
@@ -58,6 +63,7 @@ test('include both 07 and 19, ignore overnight storms and missing probabilities'
   assert.equal(s.probability,75)
   assert.equal(daytime([hour(12,3,null)]).probability,null)
   assert.equal(daytime([hour(12,3,0)]).probability,0)
+  assert.equal(daytime([hour(7,3,90),hour(8,3,5),hour(19,3,0)]).probability,5)
 })
 test('duration, probability and significant events change the daytime icon',()=>{
   const dry=Array.from({length:7},(_,i)=>hour(10+i,0,0))

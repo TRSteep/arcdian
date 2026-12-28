@@ -91,6 +91,11 @@ function solarDay(city,zone,now){
   const span=to>from?to-from:to+dayLength-from
   const elapsed=now-from+(now<from&&to<from?dayLength:0)
   const fraction=polar==='polarNight'||elapsed<0||elapsed>span?null:elapsed/span
+  const altitude=solarHeight(city,now)
+  const ascending=solarHeight(city,now+30000)>altitude
+  // Compress the below-horizon portion into a short extension at either end.
+  const extension=Math.sqrt(Math.max(0,(horizon-altitude)/(90+horizon)))/6
+  const position=fraction??(ascending?-extension:1+extension)
   const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
   const heights=Array.from({length:41},(_,i)=>solarHeight(city,from+span*i/40))
   // Clip the photography windows to the visible part of the solar arc.
@@ -109,7 +114,7 @@ function solarDay(city,zone,now){
       }
     }
   }
-  return {rise:clock(rise),set:clock(set),polar,fraction,heights,bands,
+  return {rise:clock(rise),set:clock(set),polar,fraction,heights,bands,position,altitude,
     golden:bands.map(b=>b.since+'–'+b.until)}
 }
 function station(list,city,now,elevation,t){
@@ -146,7 +151,8 @@ function daytime(hours){
     const hour=Number(h.time.slice(11,13))
     return hour>=7&&hour<=19
   })
-  const chances=windowHours.map(h=>h.probability).filter(valid)
+  // Open-Meteo timestamps precipitation at the end of the preceding hour.
+  const chances=windowHours.filter(h=>h.time.slice(11,13)!=='07').map(h=>h.probability).filter(valid)
   const probability=chances.length?Math.max(...chances):null
   const groups=new Map()
   for(const h of windowHours){
@@ -156,7 +162,7 @@ function daytime(hours){
     const rank=priority(c)
     const kind=rank?c:c>=85||(c>=70&&c<80)?'snow':c>=60?'rain':c>=50?'drizzle':c
     const group=groups.get(kind)||{rank,score:0,peak:0,h}
-    const p=(h.probability??50)/100
+    const p=(h.time.slice(11,13)==='07'?50:(h.probability??50))/100
     if(c>=50){
       group.score+=p
       if(p>group.peak)group.h=h
