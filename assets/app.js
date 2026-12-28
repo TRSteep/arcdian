@@ -90,10 +90,15 @@ function sunPoint(fraction,r=174){
 }
 function solarArc(sun){
   const [x,y]=sunPoint(sun.position)
-  const inBlue=sun.blueBands.some(b=>b.start<=sun.position&&sun.position<=b.end)
+  const inBlue=sun.fraction===null&&sun.blueBands.some(b=>b.start<=sun.position&&sun.position<=b.end)
   const elapsed=`M175 176 L${sunPoint(midnightLeft-.01,200)} A200 200 0 ${sun.position-midnightLeft+.01>1?1:0} 1 ${sunPoint(sun.position,200)} Z`
   const arc=(a,b)=>`M${sunPoint(a)} A174 174 0 ${b-a>1?1:0} 1 ${sunPoint(b)}`
-  const daylight=sun.daylight.map(([a,b])=>`<path d="${arc(a,b)}" stroke="url(#daylight)"/>`).join('')
+  // Flat caps keep each colour inside its computed interval, even on short arcs.
+  const segment=(a,b,color,width)=>`<path d="${arc(a,b)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="butt"/>`
+  const daylight=sun.daylight.map(([a,b])=>segment(a,b,'url(#daylight)',5)).join('')
+  const horizons=sun.daylight.flat().filter(f=>f===0||f===1).map(f=>
+    `<path d="M${sunPoint(f,168)} L${sunPoint(f,180)}" stroke="#142a43" stroke-width="2"/>`
+  ).join('')
   const middle=Math.min(1,.68+Math.max(...sun.heights)/90)
   const gradients=[]
   const bands=sun.bands.map(({start,end},i)=>{
@@ -103,11 +108,9 @@ function solarArc(sun){
     gradients.push(`<linearGradient id="gold${i}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
       <stop stop-color="${colors[0]}"/><stop offset=".5" stop-color="${colors[1]}"/><stop offset="1" stop-color="${colors[2]}"/>
     </linearGradient>`)
-    return `<path d="${arc(start,end)}" fill="none" stroke="url(#gold${i})" stroke-width="7" stroke-linecap="round"/>`
+    return segment(start,end,`url(#gold${i})`,7)
   }).join('')
-  const blue=sun.blueBands.map(b=>
-    `<path d="M${sunPoint(b.start)} A174 174 0 ${b.end-b.start>1?1:0} 1 ${sunPoint(b.end)}" fill="none" stroke="#48d9ff" stroke-width="8" stroke-linecap="round"/>`
-  ).join('')
+  const blue=sun.blueBands.map(b=>segment(b.start,b.end,'#48d9ff',7)).join('')
   const blueLabels=sun.blueBands.flatMap(b=>[[b.start,b.since],[b.end,b.until]])
     .filter(([f])=>f>midnightLeft&&f<midnightRight&&f!==0&&f!==1)
     .map(([f,time])=>{
@@ -147,7 +150,7 @@ function solarArc(sun){
     </g>
     ${bands}${blue}
     </g>
-    ${dividers}${blueLabels}
+    ${dividers}${blueLabels}${horizons}
     <circle cx="${x}" cy="${y}" r="12" fill="#12263c" stroke="${inBlue?'#50ddff':'none'}" stroke-width="2.5"/>
     <circle cx="${x}" cy="${y}" r="8" fill="#ff6800" stroke="white" stroke-width="3"/>
     <g fill="#ffdc92" font-size="13" font-weight="600">
@@ -318,7 +321,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.8 β</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.5.9 β</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html

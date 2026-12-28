@@ -61,6 +61,23 @@ test('blue hour follows the solar altitude on both sides of daylight',()=>{
   assert.ok(morning.start<at(4).position&&at(4).position<morning.end)
   assert.ok(evening.start<at(12).position&&at(12).position<evening.end)
 })
+test('blue and gold share exact boundaries without overlap across seasons',()=>{
+  const locations=[[54.74,55.97,'Asia/Yekaterinburg'],[51.51,-.13,'Europe/London'],
+    [36.54,32,'Europe/Istanbul'],[-33.87,151.21,'Australia/Sydney']]
+  for(const [lat,lon,zone] of locations){
+    for(let month=0;month<12;month++){
+      const day=solarDay({lat,lon},zone,Date.UTC(2026,month,15,10))
+      const [am,pm]=day.blueBands
+      assert.equal(am.end,day.bands[0].start)
+      assert.equal(pm.start,day.bands.at(-1).end)
+      assert.equal(am.until,day.rise)
+      assert.equal(pm.since,day.set)
+      assert.ok(am.start<am.end&&pm.start<pm.end)
+      for(const blue of day.blueBands)for(const gold of day.bands)
+        assert.ok(blue.end<=gold.start||gold.end<=blue.start)
+    }
+  }
+})
 test('polar day and night do not show midnight as sunrise',()=>{
   const sun=month=>solarDay({lat:69.65,lon:18.96},'Europe/Oslo',Date.UTC(2026,month,21,12))
   assert.equal(sun(5).polar,'polarDay')
