@@ -4,3 +4,7 @@ local.properties
 .gradle/
 *.jks
 debug/
+
+signing.txt
+*.keystore
+*.p12

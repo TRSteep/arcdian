@@ -1,12 +1,27 @@
 'use strict'
 const $=q=>document.querySelector(q)
+const volatile=new Map()
+function getStored(k){
+  if(volatile.has(k))return volatile.get(k)
+  try{return localStorage.getItem(k)}catch{return null}
+}
+function store(k,value){
+  try{
+    localStorage.setItem(k,value)
+    volatile.delete(k)
+  }catch{
+    volatile.set(k,value)
+    $('#storageNotice').hidden=false
+    $('#storageNotice').textContent=L.storage
+  }
+}
 const preferred=navigator.language.split('-')[0]
-let lang=localStorage.language||preferred
+let lang=getStored("language")||preferred
 if(!Object.prototype.hasOwnProperty.call(locales,lang))lang='en'
 let L=locales[lang]
 const picker=$('#language')
 const sortModes=['manual','timezone','byCity','byCountry']
-let sortMode=sortModes.includes(localStorage.cityOrder)?localStorage.cityOrder:'manual'
+let sortMode=sortModes.includes(getStored('cityOrder'))?getStored('cityOrder'):'manual'
 let moving=false
 for(const [code,labels] of Object.entries(locales))picker.add(new Option(labels.language,code))
 function translate(){
@@ -18,6 +33,8 @@ function translate(){
   $('input').setAttribute('aria-label',L.find)
   $('form button').textContent=L.search
   $('#locate').textContent='◎　'+L.locate
+  $('#byIp').textContent=L.useIp
+  $('#privacy').textContent=L.privacy
   $('#sort').setAttribute('aria-label',L.sort)
   $('#sort').replaceChildren(...sortModes.map(mode=>new Option(L[mode],mode)))
   $('#sort').value=sortMode
@@ -25,7 +42,7 @@ function translate(){
 translate()
 picker.onchange=()=>{
   lang=picker.value
-  localStorage.language=lang
+  store('language',lang)
   L=locales[lang]
   searchToken++;locationToken++
   $('#results').replaceChildren()
@@ -163,7 +180,7 @@ function dial({today,h,t},sun){
   const [x,y]=arcPoint(t)
   return `<svg class="dial" viewBox="-53 -27 456 320">
   ${solarArc(sun)}
-  ${temperatureArc(today.min,today.max)}
+  ${temperatureArc(today.complete?today.min:0,today.complete?today.max:0)}
   <g fill="#d7eafe" font-size="14" text-anchor="middle">
     <text x="64" y="181">−30°</text><text x="286" y="181">+30°</text>
     <text x="49" y="283">−50°</text><text x="301" y="283">+50°</text>
@@ -172,7 +189,7 @@ function dial({today,h,t},sun){
   ${marker(x,y,thermal(t))}
   <g transform="translate(143 43)">${icon({...h,day:sun.fraction!==null}).replace('<svg ','<svg width="64" height="64" ')}</g>
   <g text-anchor="middle" fill="white"><text x="179" y="158" font-size="66" font-weight="500" letter-spacing="-3">${deg(t)}</text>
-  <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.min)}　 ↑ ${deg(today.max)}</text>
+  <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.complete?today.min:null)}　 ↑ ${deg(today.complete?today.max:null)}</text>
   <text x="175" y="218" font-size="18" font-weight="500">${condition(h.code)}</text>
   <text x="175" y="245" fill="#d7eafe" font-size="14">${L.sunHeight} ${sun.altitude.toLocaleString(lang,{maximumFractionDigits:1})}°</text>
   ${sun.polar?`<text x="175" y="269" fill="#ffbc66" font-size="13">${L[sun.polar]}</text>`:''}</g></svg>`
@@ -188,7 +205,14 @@ function chart({today,h}){
   <circle cy="${y(v.t)}" r="${h===v?5:3}" fill="${h===v?'#ffcc70':'#acedef'}"/>
   <text y="${y(v.t)-12}">${deg(v.t)}</text>
   ${icon(v).replace('<svg ','<svg x="-15" y="80" width="30" height="30" ')}
-  <text y="129" font-size="12" fill="${h===v?'#8de8ff':'#bdd1e6'}">${h===v?L.now:v.time.slice(11)}</text></g>`).join('')}</svg></div>`
+  <text y="129" font-size="12" fill="${h===v?'#8de8ff':'#bdd1e6'}">${h===v?L.now:esc(v.time.slice(11))}</text></g>`).join('')}</svg></div>`
+}
+function notices(d){
+  const notes=[]
+  if(d.partial)notes.push(L.partial)
+  if(d.mixed)notes.push(L.mixed)
+  for(const w of d.rep.warnings)notes.push(esc(w.time)+' · '+condition(w.code)+' · '+L.conflict)
+  return notes.length?'<div class="notice">'+notes.join('<br>')+'</div>':''
 }
 function future(days){
   if(!days.length)return ''
@@ -202,8 +226,8 @@ function future(days){
     const chance=valid(d.rep.probability)?Math.round(d.rep.probability)+'%':'—'
     return `<div class="line"><span>${label}<small>${stamp}</small></span>
       <span class="chance">${icon(d.rep)}<small>${chance}</small></span>
-      <div class="range"><i aria-label="${L.low} ${deg(d.min)}">${deg(d.min)}</i><b aria-label="${L.high} ${deg(d.max)}">${deg(d.max)}</b>
-      <div class="scale"><span style="clip-path:inset(0 min(${100-hi}%,calc(100% - ${lo}% - 2px)) 0 min(${lo}%,calc(100% - 2px)) round 4px)"></span></div></div></div>`
+      <div class="range"><i aria-label="${L.low} ${deg(d.complete?d.min:null)}">${deg(d.complete?d.min:null)}</i><b aria-label="${L.high} ${deg(d.complete?d.max:null)}">${deg(d.complete?d.max:null)}</b>
+      <div class="scale"><span style="display:${d.complete?'block':'none'};clip-path:inset(0 min(${100-hi}%,calc(100% - ${lo}% - 2px)) 0 min(${lo}%,calc(100% - 2px)) round 4px)"></span></div></div></div>${notices(d)}`
   }).join('')
     +`<div class="line axis"><div class="range"><span>−${-low}°</span><span>0°</span><span>+${high}°</span></div></div></div>`
 }
@@ -227,10 +251,14 @@ let seq=0,locationToken=0,searchToken=0
 function ask(type,value='',city={},language=lang){
   return new Promise((resolve,reject)=>{
     const id=++seq
-    const timer=setTimeout(()=>receive(id,''),type==='locate'?60000:20000)
+    const timer=setTimeout(()=>{Android.cancel?.(id);receive(id,'')},type==='locate'?60000:20000)
     pending.set(id,raw=>{
       clearTimeout(timer)
-      try{resolve(JSON.parse(raw))}catch{reject(Error(L.service))}
+      try{
+        const result=JSON.parse(raw)
+        if(result?.requestError)reject(Object.assign(Error(result.requestError),{retry:result.retry}))
+        else resolve(result)
+      }catch{reject(Error(L.service))}
     })
     if(type==='locate')Android.locate(id,lang)
     else Android.query(id,type,value,city.lat||0,city.lon||0,language)
@@ -238,8 +266,20 @@ function ask(type,value='',city={},language=lang){
 }
 function receive(id,raw){pending.get(id)?.(raw);pending.delete(id)}
 const key=c=>c.lat.toFixed(3)+','+c.lon.toFixed(3)
-const read=k=>JSON.parse(localStorage.getItem(k)||'null')
-let cities=read('cities')||[],city=cities.find(c=>key(c)===read('selected'))||cities[0]
+function read(k){
+  try{
+    const item=JSON.parse(getStored(k)||'null')
+    if(k==='cities')return Array.isArray(item)?item.filter(validCity):[]
+    if(k==='selected')return typeof item==='string'?item:null
+    return item&&validCache(item)?item:null
+  }catch{return null}
+}
+function validCity(c){
+  return c&&typeof c.name==='string'&&c.name.trim()&&valid(c.lat)&&Math.abs(c.lat)<=90&&valid(c.lon)&&Math.abs(c.lon)<=180&&
+    (c.info==null||typeof c.info==='string')&&(!c.labels||Object.values(c.labels).every(v=>v&&typeof v.name==='string'))
+}
+const selected=read('selected')
+let cities=read('cities')||[],city=cities.find(c=>key(c)===selected)||cities[0]
 const labelFor=c=>c.labels?.[lang]?.name||c.name
 function countryFor(c){
   return c.labels?.[lang]?.country||c.country||Object.values(c.labels||{}).find(v=>v.country)?.country||
@@ -252,7 +292,28 @@ function distance(c,v){
   return 111*Math.hypot(c.lat-v.latitude,(c.lon-v.longitude)*Math.cos(c.lat*Math.PI/180))
 }
 const translating=new Set()
-async function localize(c){
+let redrawTimer
+function scheduleList(){
+  clearTimeout(redrawTimer)
+  redrawTimer=setTimeout(()=>{if(!$('#places').hidden&&!moving)drawSaved()},100)
+}
+const translations=[]
+let activeTranslations=0
+function localize(c){
+  if(c.labels?.[lang]||translations.includes(c))return
+  if(c===city)translations.unshift(c)
+  else translations.push(c)
+  drainTranslations()
+}
+function drainTranslations(){
+  while(activeTranslations<2&&translations.length){
+    const c=translations.shift()
+    if(!cities.includes(c))continue
+    activeTranslations++
+    translateCity(c).finally(()=>{activeTranslations--;drainTranslations()})
+  }
+}
+async function translateCity(c){
   const language=lang, id=key(c), request=language+id
   if(c.labels?.[language]||translating.has(request))return
   translating.add(request)
@@ -272,7 +333,7 @@ async function localize(c){
     c.labels={...c.labels,[language]:cityLabel(v)}
     save()
     if(language!==lang)return
-    if(!$('#places').hidden&&sortMode!=='manual')return drawSaved()
+    if(!$('#places').hidden&&sortMode!=='manual')return scheduleList()
     const caption=document.getElementById('label-'+id)
     if(caption)caption.innerHTML=cityCaption(c)
     if(city===c&&!$('#home').hidden)render()
@@ -289,8 +350,8 @@ function info(c){
   return label?.info??c.info
 }
 function save(){
-  localStorage.setItem('cities',JSON.stringify(cities))
-  localStorage.setItem('selected',JSON.stringify(city?key(city):null))
+  store('cities',JSON.stringify(cities))
+  store('selected',JSON.stringify(city?key(city):null))
 }
 function render(){
   if(!city)return
@@ -305,11 +366,11 @@ function render(){
     const dir=valid(h.dir)?L.compass.split(' ')[Math.round(h.dir/45)%8]:''
     const metrics=[[L.feels,deg(h.feel)],[L.wind,valid(h.wind)?dir+' '+h.wind.toLocaleString(lang,{maximumFractionDigits:1})+' '+L.unit:'—'],[L.humidity,valid(h.humidity)?Math.round(h.humidity)+'%':'—']]
     const temps=h.temps.filter(valid),delta=Math.max(...temps)-Math.min(...temps)
-    const stamp=localTime(data.zone,data.at)
-    html+=`${failed||now-data.at>3600000?'<p class="warn">'+L.cache+' '+stamp.slice(8,10)+'.'+stamp.slice(5,7)+' '+stamp.slice(11)+'</p>':''}
+    const stamp=localTime(data.zone,h.savedAt??data.at)
+    html+=`${failed||h.savedAt||now-data.at>3600000?'<p class="warn">'+L.cache+' '+stamp.slice(8,10)+'.'+stamp.slice(5,7)+' '+stamp.slice(11)+'</p>':''}
     ${dial(s,solarDay(city,data.zone,now))}
     <div class="stats">${metrics.map(([label,value],i)=>`<div>${metricIcons[i]}<small>${label}</small>${value}</div>`).join('')}</div>
-    <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}</section>
+    <section><div class="row"><h2>${L.today}</h2><span class="muted">°C</span></div>${chart(s)}${notices(today)}</section>
     <section class="future"><h2>${L.next}</h2>${future(days)}<small class="legend">${L.peak}</small>${days.length<forecastDays?`<p>${L.partial}</p>`:''}</section>
     <details><summary>${temps.length} ${L.models}${obs?' · '+L.station+' '+esc(obs.icaoId):''}</summary>
     <p>${h.temps.map((v,i)=>{
@@ -321,7 +382,7 @@ function render(){
     ${L.chart}</p>
     <p>${L.chanceNote}</p>
     <p>${esc(info(city))} · ${esc(data.zone)}<br>${L.coords} ${id}</p></details>
-    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian 0.6</footer>`
+    <footer>Open-Meteo.com · GeoNames · NOAA / AWC<br>Arcadian ${esc(Android.version?.()||"")}</footer>`
   }
   const pos=$('.scroll')?.scrollLeft, opened=$('details')?.open
   $('#home').innerHTML=html
@@ -339,10 +400,10 @@ function updateView(id){
     const tile=document.getElementById('wx-'+id)
     if(!tile)return
     const data=read(id),c=cities.find(v=>key(v)===id)
-    const s=data&&c&&summary(data,c,Date.now())
+    const s=data&&c&&current(data,c,Date.now())
     const status=document.getElementById('status-'+id)
-    const state=updateState(data?.at,Date.now(),loading.has(id),errors.has(id))
-    const last=new Date(data?.at)
+    const state=updateState(s?.h.savedAt??data?.at,Date.now(),loading.has(id),errors.has(id))
+    const last=new Date(s?.h.savedAt??data?.at)
     const time=data?.at?last.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):''
     const date=time&&last.toDateString()!==new Date().toDateString()?last.toLocaleDateString(lang,{month:'short',day:'numeric'})+' ':''
     status.className='sync '+state
@@ -371,33 +432,47 @@ async function refresh(force=false){
     await Promise.all([worker(),worker()])
   }finally{scanning=false}
 }
+const retries=new Map()
+let weatherAfter=0,metarAfter=0
 async function fetchCity(c,force){
-  const id=key(c),old=read(id)
-  if(loading.has(id)||(!force&&old&&old.hours[0]?.probability!==undefined&&Date.now()-old.at<refreshInterval&&summary(old,c,Date.now())?.days.length===forecastDays)){
+  const id=key(c),old=read(id),now=Date.now(),retry=retries.get(id)
+  const fresh=old&&now>=old.at&&now-old.at<refreshInterval&&current(old,c,now)
+  if(loading.has(id)||now<weatherAfter||(!force&&(now<retry?.after||fresh))){
     updateView(id)
     return
   }
   loading.add(id);errors.delete(id);updateView(id)
   try{
-    const metar=ask('metar','',c).catch(()=>[])
     const data=parse(await ask('weather','',c))
     data.at=Date.now()
-    if(!summary(data,c,data.at))throw Error()
-    if(!cities.some(v=>key(v)===id))return
-    localStorage.setItem(id,JSON.stringify(data))
+    if(!current(data,c,data.at))throw Error('Missing current hour')
     const saved=cities.find(v=>key(v)===id)
+    if(!saved)return
+    retries.delete(id)
+    const merged=mergeForecast(old,data)
+    merged.stations=old?.stations||[]
+    store(id,JSON.stringify(merged))
     if(saved.zone!==data.zone){
       saved.zone=data.zone
       save()
-      if(!$('#places').hidden&&sortMode==='timezone')drawSaved()
+      if(!$('#places').hidden&&sortMode==='timezone')scheduleList()
     }
     updateView(id)
-    const rows=await metar
-    data.stations=Array.isArray(rows)?rows.map(({icaoId,lat,lon,temp,obsTime,elev})=>({icaoId,lat,lon,temp,obsTime,elev})):[]
-    if(cities.some(v=>key(v)===id))localStorage.setItem(id,JSON.stringify(data))
-    else localStorage.removeItem(id)
-  }catch{errors.add(id)}
-  finally{
+    if(Date.now()<metarAfter)return
+    const rows=await ask('metar','',c).catch(e=>{
+      if(e.retry)metarAfter=Date.now()+e.retry
+      return null
+    })
+    if(Array.isArray(rows)&&cities.includes(saved)){
+      merged.stations=rows.filter(r=>typeof r?.icaoId==='string').map(({icaoId,lat,lon,temp,obsTime,elev})=>({icaoId,lat,lon,temp,obsTime,elev}))
+      store(id,JSON.stringify(merged))
+    }
+  }catch(e){
+    errors.add(id)
+    const delay=Math.min(60*60000,(retry?.delay||60000)*2)
+    if(e.retry)weatherAfter=Date.now()+e.retry
+    retries.set(id,{delay,after:Date.now()+delay})
+  }finally{
     loading.delete(id)
     updateView(id)
   }
@@ -452,7 +527,8 @@ function row(c,remove,clock){
     b.onclick=()=>{
       if(b.textContent==='×'){b.textContent=L.confirm;b.style.fontSize='14px';return}
       cities=cities.filter(v=>key(v)!==key(c))
-      localStorage.removeItem(key(c))
+      volatile.delete(key(c));retries.delete(key(c));errors.delete(key(c))
+      try{localStorage.removeItem(key(c))}catch{}
       if(city&&key(city)===key(c))city=cities[0]
       save();places()
     }
@@ -477,7 +553,7 @@ function drawSaved(){
 }
 function changeOrder(mode,edit){
   sortMode=mode
-  localStorage.cityOrder=mode
+  store('cityOrder',mode)
   moving=edit
   drawSaved()
 }
@@ -507,7 +583,7 @@ $('form').onsubmit=async e=>{
     function append(rows){
       if(token!==searchToken)return
       for(const v of rows||[]){
-        if(!v.name||results.some(c=>v.id&&v.id===c.geoId||distance(c,v)<.5))continue
+        if(!validCity({name:v.name,lat:v.latitude,lon:v.longitude})||results.some(c=>v.id&&v.id===c.geoId||distance(c,v)<.5))continue
         results.push({lat:v.latitude,lon:v.longitude,name:v.name,geoId:v.id,zone:v.timezone,labels:{[language]:cityLabel(v)}})
       }
       if(results.length)r.replaceChildren(...results.map(c=>row(c)))
@@ -537,13 +613,13 @@ $('form').onsubmit=async e=>{
     if(!r.children.length)r.textContent=L.missing
   }catch{if(token===searchToken)r.textContent=L.offline}
 }
-async function locate(){
+async function locate(byIp=false){
   const token=++locationToken,hint=$('#hint')
   hint.textContent=L.locating
   let c
-  try{c=await ask('locate');c.source='device';if(!c.name)c.name=L.here}
-  catch{
-    if(token!==locationToken)return
+  if(!byIp){
+    try{c=await ask('locate');c.source='device';if(!c.name)c.name=L.here}catch{}
+  }else{
     hint.textContent=L.ipLookup
     try{
       const p=await ask('ip')
@@ -551,7 +627,7 @@ async function locate(){
     }catch{}
   }
   if(token!==locationToken)return
-  if(c&&valid(c.lat)&&valid(c.lon))select(c)
+  if(validCity(c))select(c)
   else {
     hint.textContent=L.failed
     const match=defaults().find(([zone])=>zone===Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -562,10 +638,11 @@ async function locate(){
     }
   }
 }
-$('#locate').onclick=locate
+$('#locate').onclick=()=>locate()
+$('#byIp').onclick=()=>locate(true)
 if(city)select(city)
 else{
   places()
-  if(!localStorage.asked){localStorage.asked='yes';locate()}
+  if(!getStored('asked')){store('asked','yes');locate()}
 }
 setInterval(()=>{if(!document.hidden)refresh()},60000)

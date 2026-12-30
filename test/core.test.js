@@ -133,7 +133,7 @@ test('duration, probability and significant events change the daytime icon',()=>
   }
 })
 test('hourly probability uses median of available models',()=>{
-  const {hours}=parse({hourly:{time:['2026-12-28T08:00'],temperature_2m_gfs_seamless:[5],
+  const {hours}=parse({timezone:'UTC',hourly:{time:['2026-12-28T08:00'],temperature_2m_gfs_seamless:[5],
     precipitation_probability_gfs_seamless:[80],precipitation_probability_icon_seamless:[25],
     precipitation_probability_ecmwf_ifs025:[70]}})
   assert.equal(hours[0].probability,70)
@@ -187,14 +187,69 @@ test('fresh, queued, in progress, cached and failed city updates',()=>{
   assert.equal(updateState(now-900000,now,false,false),'cached')
   assert.equal(updateState(now,now,false,true),'updateFailed')
 })
-if(require('fs').existsSync('.cache/forecast.json'))test('older four-day Moscow fixture still works',()=>{
-  const data=parse(require('../.cache/forecast.json'))
-  data.stations=require('../.cache/stations.json')
-  const s=summary(data,city,Date.parse(data.hours[0].time+'Z')+18.5*3600000)
+function sample(start,count,timezone='UTC',temperature=1){
+  const time=Array.from({length:count},(_,i)=>Date.parse(start)/1000+i*3600)
+  const data=parse({timezone,hourly:{time,temperature_2m_gfs_seamless:time.map(()=>temperature),
+    weather_code_gfs_seamless:time.map(()=>0),precipitation_probability_gfs_seamless:time.map(()=>0)}})
+  return {...data,at:time[0]*1000}
+}
+test('four-day Moscow forecast and nearby observation',()=>{
+  const data=sample('2026-12-26T21:00Z',96,'Europe/Moscow')
+  const s=summary({...data,stations:[obs]},city,now)
   assert.ok(s.obs)
   assert.equal(s.today.hours.length,24)
   assert.equal(s.days.length,3)
-  console.log(s.h.temps,s.obs?.icaoId,s.t)
+})
+test('partial updates preserve old hours and clear stale marks after recovery',()=>{
+  const {mergeForecast}=require('../assets/core')
+  const start='2026-12-28T00:00Z'
+  const full=sample(start,144),short=sample(start,24,'UTC',5)
+  const mixed=mergeForecast(full,short)
+  assert.equal(mixed.hours.length,144)
+  const s=summary(mixed,city,full.at)
+  assert.equal(s.t,5)
+  assert.ok(s.days.every(d=>d.complete&&d.mixed))
+  assert.ok(summary(mergeForecast(mixed,full),city,full.at).days.every(d=>!d.mixed))
+  full.hours=full.hours.filter((_,i)=>i%24===0)
+  assert.ok(summary(full,city,full.at).days.every(d=>d.partial&&!d.complete))
+})
+test('London repeated 01:00 and 23/25 hour days',()=>{
+  const data=sample('2026-10-24T23:00Z',25,'Europe/London')
+  data.hours[1].t=5
+  data.hours[2].t=8
+  for(const legacy of [false,true]){
+    if(legacy)data.hours.forEach(h=>delete h.epoch)
+    for(const [offset,t] of [[1.5,5],[2.5,8]]){
+      const s=summary(data,city,data.at+offset*3600000)
+      assert.equal(s.t,t)
+      assert.ok(s.today.complete)
+    }
+  }
+  const spring=sample('2026-03-29T00:00Z',23,'Europe/London')
+  assert.ok(summary(spring,city,spring.at).today.complete)
+})
+test('snow majority wins independent of model order',()=>{
+  for(const codes of [[0,71,73],[73,0,71],[71,73,0]]){
+    const hourly={time:['2026-12-28T08:00']}
+    ;['gfs_seamless','ecmwf_ifs025','icon_seamless'].forEach((m,i)=>{
+      hourly['temperature_2m_'+m]=[-5]
+      hourly['weather_code_'+m]=[codes[i]]
+    })
+    assert.equal(parse({timezone:'UTC',hourly}).hours[0].code,73)
+  }
+})
+test('contradictory storm stays visible as a separate notice',()=>{
+  const rep=daytime(Array.from({length:13},(_,i)=>hour(7+i,i===6?95:0,0)))
+  assert.equal(rep.code,0)
+  assert.deepEqual(rep.warnings,[{code:95,time:'13:00'}])
+})
+test('malformed data is rejected',()=>{
+  const hourly={time:['2026-02-30T12:00'],temperature_2m_gfs_seamless:[1]}
+  assert.throws(()=>parse({timezone:'UTC',hourly}))
+  hourly.time=['2026-12-28T08:00']
+  assert.throws(()=>parse({timezone:'bad zone',hourly}))
+  hourly.weather_code_gfs_seamless=[999]
+  assert.throws(()=>parse({timezone:'UTC',hourly}))
 })
 test('temperature colours run from violet through blue to orange',()=>{
   const {thermal}=require('../assets/core')

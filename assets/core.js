@@ -18,18 +18,57 @@ function direction(values){
   const x=sum(Math.cos), y=sum(Math.sin)
   return Math.hypot(x,y)<0.01?null:(Math.atan2(y,x)*180/Math.PI+360)%360
 }
+const hourMs=3600000
+const wmo=new Set([0,1,2,3,45,48,51,53,55,56,57,61,63,65,66,67,71,73,75,77,80,81,82,85,86,95,96,99])
+function kind(c){
+  if(c>=95)return 'storm'
+  if([56,57,66,67].includes(c))return 'ice'
+  if(c>=85||c>=70&&c<80)return 'snow'
+  if(c>=60)return 'rain'
+  if(c>=50)return 'drizzle'
+  return c>=45?'fog':c
+}
+function vote(codes,temps,t){
+  const choices=codes.map((c,i)=>({c,d:valid(temps[i])?Math.abs(temps[i]-t):Infinity,
+    count:codes.filter(v=>v===c).length,group:codes.filter(v=>valid(v)&&kind(v)===kind(c)).length}))
+    .filter(o=>valid(o.c))
+  choices.sort((a,b)=>b.group-a.group||b.count-a.count||a.d-b.d||priority(b.c)-priority(a.c)||b.c-a.c)
+  return choices[0]?.c??null
+}
+function validTime(time){
+  return typeof time==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(time)&&
+    valid(Date.parse(time+'Z'))&&new Date(time+'Z').toISOString().slice(0,16)===time
+}
+const formatters=new Map()
+function formatter(zone){
+  if(typeof zone!=='string'||!zone||zone.length>80)throw Error('Invalid timezone')
+  if(!formatters.has(zone)){
+    if(formatters.size>=64)formatters.clear()
+    formatters.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
+      day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
+  }
+  return formatters.get(zone)
+}
 function parse(data){
-  const h=data.hourly
-  const hours=h.time.map((time,i)=>{
-    const values=k=>models.map(m=>h[k+'_'+m]?.[i]??null)
+  const h=data.hourly,zone=data.timezone
+  formatter(zone)
+  if(!Array.isArray(h?.time)||h.time.length>200)throw Error('Invalid forecast')
+  const hours=h.time.map((stamp,i)=>{
+    const epoch=typeof stamp==='number'?stamp*1000:undefined
+    if(epoch!==undefined&&(!Number.isSafeInteger(epoch)||epoch%60000||epoch<0||epoch>4102444800000||i&&stamp<=h.time[i-1]))throw Error('Invalid timestamp')
+    const time=epoch===undefined?stamp:localTime(zone,epoch)
+    if(!validTime(time))throw Error('Invalid time')
+    const values=k=>models.map(m=>{
+      const v=h[k+'_'+m]?.[i]
+      return valid(v)?v:null
+    })
     const mid=k=>median(values(k))
-    const temps=values('temperature_2m'), t=median(temps)
+    const temps=values('temperature_2m').map(v=>Math.abs(v)<=100?v:null), t=median(temps)
     const codes=values('weather_code')
-    const best=temps.map((v,i)=>({i,d:valid(v)?Math.abs(v-t):Infinity}))
-      .filter(o=>valid(codes[o.i])).sort((a,b)=>a.d-b.d)[0]
-    const code=codes.find(c=>valid(c)&&codes.filter(x=>x===c).length>=2)??codes[best?.i]??null
+    if(codes.some(c=>c!==null&&!wmo.has(c)))throw Error('Invalid weather code')
+    const code=vote(codes,temps,t)
     const probability=median(values('precipitation_probability').filter(p=>p>=0&&p<=100))
-    return {time,t,temps,code,codes,probability,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
+    return {time,epoch,t,temps,code,codes,probability,day:mid('is_day')!==0,feel:mid('apparent_temperature'),
       humidity:mid('relative_humidity_2m'),wind:mid('wind_speed_10m'),
       dir:direction(values('wind_direction_10m'))}
   }).filter(h=>valid(h.t))
@@ -37,8 +76,7 @@ function parse(data){
   return {hours,zone:data.timezone,elevation:data.elevation}
 }
 function localTime(zone,ms){
-  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
-    day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms)
+  const parts=formatter(zone).formatToParts(ms)
   const v=Object.fromEntries(parts.map(p=>[p.type,p.value]))
   return v.year+'-'+v.month+'-'+v.day+'T'+v.hour+':'+v.minute
 }
@@ -102,8 +140,7 @@ function solarScale(start,rise,set,end){
     return midnightRight
   }
 }
-function solarDay(city,zone,now){
-  const date=localTime(zone,now).slice(0,10)
+function bounds(date,zone){
   // Resolve both midnights independently, including 23/25-hour days.
   function midnight(offset){
     const target=Date.parse(date+'T00:00Z')+offset*86400000
@@ -111,7 +148,14 @@ function solarDay(city,zone,now){
     for(let i=0;i<3;i++)t+=target-Date.parse(localTime(zone,t)+'Z')
     return t
   }
-  const start=midnight(0),end=midnight(1)
+  return [midnight(0),midnight(1)]
+}
+let lastSun
+function solarDay(city,zone,now){
+  const date=localTime(zone,now).slice(0,10)
+  const key=[date,zone,city.lat,city.lon].join('/')
+  if(lastSun?.key===key)return lastSun.at(now)
+  const [start,end]=bounds(date,zone)
   const horizon=-0.833
   const ranges=[],blueRanges=[]
   let rise=null,set=null,previous=solarHeight(city,start)
@@ -143,9 +187,6 @@ function solarDay(city,zone,now){
   if(blue!==null)blueRanges.push([blue,end])
   const polar=rise===null&&set===null?(previous<horizon?'polarNight':'polarDay'):null
   const project=solarScale(start,rise,set,end)
-  const position=project(now)
-  const altitude=solarHeight(city,now)
-  const fraction=altitude>=horizon?position:null
   const clock=ms=>ms===null?'—':localTime(zone,ms+30000).slice(11)
   const heights=Array.from({length:41},(_,i)=>solarHeight(city,start+(end-start)*i/40))
   const toBand=([a,b])=>({start:project(a),end:project(b),since:clock(a),until:clock(b)})
@@ -154,8 +195,13 @@ function solarDay(city,zone,now){
   const daylight=[]
   if(startsInDay)daylight.push([midnightLeft,set===null?midnightRight:project(set)])
   if(rise!==null)daylight.push([project(rise),set>rise?project(set):midnightRight])
-  return {rise:clock(rise),set:clock(set),reversed:set!==null&&rise!==null&&set<rise,
-    daylight,polar,fraction,heights,bands,blueBands,position,altitude}
+  const fixed={rise:clock(rise),set:clock(set),reversed:set!==null&&rise!==null&&set<rise,
+    daylight,polar,heights,bands,blueBands}
+  lastSun={key,at(ms){
+    const position=project(ms),altitude=solarHeight(city,ms)
+    return {...fixed,position,altitude,fraction:altitude>=horizon?position:null}
+  }}
+  return lastSun.at(now)
 }
 function station(list,city,now,elevation,t){
   const rad=Math.PI/180
@@ -194,12 +240,16 @@ function daytime(hours){
   // Open-Meteo timestamps precipitation at the end of the preceding hour.
   const chances=windowHours.filter(h=>h.time.slice(11,13)!=='07').map(h=>h.probability).filter(valid)
   const probability=chances.length?Math.max(...chances):null
-  const groups=new Map()
+  const groups=new Map(),warnings=[]
   for(const h of windowHours){
     const c=h.code
     if(!valid(c))continue
     // Pool different intensities of the same precipitation type.
     const rank=priority(c)
+    if(rank&&h.probability===0){
+      warnings.push({code:c,time:h.time.slice(11)})
+      continue
+    }
     const kind=rank?c:c>=85||(c>=70&&c<80)?'snow':c>=60?'rain':c>=50?'drizzle':c
     const group=groups.get(kind)||{rank,score:0,peak:0,h}
     const p=(h.time.slice(11,13)==='07'?50:(h.probability??50))/100
@@ -216,7 +266,7 @@ function daytime(hours){
   candidates.sort((a,b)=>b.rank-a.rank||b.score-a.score||b.peak-a.peak||b.h.code-a.h.code)
   const code=candidates[0]?.h.code??null
   const day=windowHours.some(h=>h.day)
-  return {code,day,probability}
+  return {code,day,probability,warnings,partial:chances.length<12||windowHours.filter(h=>valid(h.code)).length<13}
 }
 const refreshInterval=15*60000
 function updateState(at,now,busy,failed){
@@ -225,28 +275,72 @@ function updateState(at,now,busy,failed){
   if(!valid(at))return 'waiting'
   return now-at>=refreshInterval?'cached':'fresh'
 }
-function summary(data,city,now){
-  const local=localTime(data.zone,now), key=local.slice(0,10)
-  const days=[]
-  for(let i=0;i<=forecastDays;i++){
-    const date=new Date(Date.parse(key+'T12:00Z')+i*86400000).toISOString().slice(0,10)
-    const hours=data.hours.filter(h=>h.time.startsWith(date))
-    if(!hours.length)continue
-    const ts=hours.map(h=>h.t)
-    const rep=daytime(hours)
-    days.push({date,tomorrow:i===1,hours,min:Math.min(...ts),max:Math.max(...ts),rep})
+function validCache(data){
+  try{
+    formatter(data.zone)
+    return valid(data.at)&&Math.abs(data.at)<8.64e15&&Array.isArray(data.hours)&&data.hours.length>0&&data.hours.length<=200&&
+      (!data.stations||Array.isArray(data.stations)&&data.stations.every(s=>s&&typeof s.icaoId==='string'))&&
+      data.hours.every(h=>h&&validTime(h.time)&&valid(h.t)&&Math.abs(h.t)<=100&&
+        (h.epoch===undefined||Number.isSafeInteger(h.epoch)&&Math.abs(h.epoch)<8.64e15)&&
+        Array.isArray(h.temps)&&h.temps.length<=3&&h.temps.some(valid)&&
+        (h.code==null||wmo.has(h.code))&&(!h.codes||Array.isArray(h.codes)&&h.codes.every(c=>c==null||wmo.has(c))))
+  }catch{return false}
+}
+// Old releases stored local labels only. Resolve repeated hours in chronological order.
+function timed(data){
+  const seen=new Set()
+  return data.hours.map(h=>{
+    if(valid(h.epoch))return h
+    const wall=Date.parse(h.time+'Z')
+    let epoch=wall
+    for(let i=0;i<3;i++)epoch+=wall-Date.parse(localTime(data.zone,epoch)+'Z')
+    if(localTime(data.zone,epoch-hourMs)===h.time)epoch-=hourMs
+    if(seen.has(epoch))epoch+=hourMs
+    seen.add(epoch)
+    return {...h,epoch}
+  })
+}
+function mergeForecast(old,data){
+  if(!old||old.zone!==data.zone)return data
+  const first=localTime(data.zone,data.at).slice(0,10)
+  const last=new Date(Date.parse(first+'T00:00Z')+forecastDays*86400000).toISOString().slice(0,10)
+  const byTime=new Map()
+  for(const h of timed(old)){
+    const date=h.time.slice(0,10)
+    if(date>=first&&date<=last)byTime.set(h.epoch,{...h,savedAt:h.savedAt??old.at})
   }
-  if(days[0]?.date!==key)return null
-  const today=days.shift()
-  const index=today.hours.findIndex(h=>h.time.slice(0,13)===local.slice(0,13))
-  if(index<0)return null
-  const h={...today.hours[index],day:solarHeight(city,now)>=-0.833}
-  today.hours[index]=h
+  for(const h of timed(data))byTime.set(h.epoch,h)
+  return {...data,hours:[...byTime.values()].sort((a,b)=>a.epoch-b.epoch)}
+}
+function current(data,city,now){
+  const local=localTime(data.zone,now)
+  const hours=data.hours[0]?.epoch===undefined?timed(data):data.hours
+  const found=hours.find(h=>h.epoch<=now&&now<h.epoch+hourMs&&h.time.startsWith(local.slice(0,10)))
+  if(!found)return null
+  const h={...found,day:solarHeight(city,now)>=-0.833}
   const obs=station(data.stations||[],city,now,data.elevation,h.t)
   const weight=obs ? .65*(1-obs.km/50)*(1-obs.age/110):0
   const t=h.t+(obs?(obs.temp-h.t)*weight:0)
-  today.min=Math.min(today.min,t)
-  today.max=Math.max(today.max,t)
-  return {today,days,h,t,obs,local}
+  return {h,t,obs,local}
 }
-if(typeof module!=='undefined')module.exports={thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight,solarScale,cityClock,orderedCities}
+function summary(data,city,now){
+  const s=current(data,city,now)
+  if(!s)return null
+  const key=s.local.slice(0,10),all=timed(data)
+  const days=[]
+  for(let i=0;i<=forecastDays;i++){
+    const date=new Date(Date.parse(key+'T12:00Z')+i*86400000).toISOString().slice(0,10)
+    const hours=all.filter(h=>h.time.startsWith(date)).map(h=>h.epoch===s.h.epoch?s.h:h)
+    if(!hours.length)continue
+    const [start,end]=bounds(date,data.zone)
+    const complete=hours.length===Math.ceil((end-start)/hourMs)&&hours.every((h,j)=>h.epoch===start+j*hourMs)
+    const ts=hours.map(h=>h.t)
+    if(!i)ts.push(s.t)
+    const rep=daytime(hours)
+    days.push({date,tomorrow:i===1,hours,min:Math.min(...ts),max:Math.max(...ts),rep,
+      complete,partial:!complete||rep.partial,mixed:hours.some(h=>valid(h.savedAt))})
+  }
+  const today=days.shift()
+  return {...s,today,days}
+}
+if(typeof module!=='undefined')module.exports={current,validCache,mergeForecast,thermal,parse,median,direction,summary,station,localTime,updateState,daytime,dialDegrees,forecastScale,solarDay,solarHeight,solarScale,cityClock,orderedCities}

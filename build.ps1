@@ -5,11 +5,18 @@ param(
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $root=$PWD.Path
+$version=([xml](Get-Content AndroidManifest.xml -Raw)).manifest.versionName
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid versionName' }
+$key=if($env:ARCADIAN_KEYSTORE){$env:ARCADIAN_KEYSTORE}else{"$env:LOCALAPPDATA/Arcadian/Signing/release.jks"}
+if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'Restore the original Arcadian keystore or set ARCADIAN_KEYSTORE' }
+$expected='bc6bc4668baffd0d8aa6b0b9cc86ca8776f56868763ece717a765ead8d509bb2'
+$password=$env:ARCADIAN_STORE_PASSWORD
+$env:ARCADIAN_STORE_PASSWORD=$null
 $env:JAVA_HOME=$JavaHome
 $tools=Join-Path $AndroidSdk 'build-tools/36.0.0'
 $jar=Join-Path $AndroidSdk 'platforms/android-36/android.jar'
 function Check { if ($LASTEXITCODE -ne 0) { throw 'Android build command failed' } }
-& node --test test/core.test.js; Check
+& node --test test/core.test.js test/app.test.js; Check
 & node --check assets/app.js; Check
 $out=Join-Path $root ".cache/compile-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Force "$out/classes","$out/dex",'build' | Out-Null
@@ -20,19 +27,21 @@ New-Item -ItemType Directory -Force "$out/classes","$out/dex",'build' | Out-Null
 Push-Location "$out/dex"
 try { & "$tools/aapt.exe" add "$out/unsigned.apk" classes.dex; Check } finally { Pop-Location }
 & "$tools/zipalign.exe" -f -p 4 "$out/unsigned.apk" "$out/aligned.apk"; Check
-$key="$root/.cache/release.jks"
-$secret="$root/.cache/signing.txt"
-if ((Test-Path $key) -ne (Test-Path $secret)) { throw 'Incomplete signing material: restore original key/password' }
-if (!(Test-Path $key)) {
- $env:DUGA_KEY_PASSWORD=[Guid]::NewGuid().ToString('N')+[Guid]::NewGuid().ToString('N')
- & "$JavaHome/bin/keytool.exe" -genkeypair -keystore $key -alias duga -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Duga, O=TRSteep' -storepass:env DUGA_KEY_PASSWORD -keypass:env DUGA_KEY_PASSWORD; Check
- [IO.File]::WriteAllText($secret,$env:DUGA_KEY_PASSWORD)
-}
 try {
- $env:DUGA_KEY_PASSWORD=[IO.File]::ReadAllText($secret)
- $apk=Join-Path $root 'build/Arcadian-0.6.apk'
- & "$tools/apksigner.bat" sign --ks $key --ks-key-alias duga --ks-pass env:DUGA_KEY_PASSWORD --out $apk "$out/aligned.apk"; Check
- & "$tools/apksigner.bat" verify --verbose $apk; Check
- $hash=(Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
- "$hash  Arcadian-0.6.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
-} finally { $env:DUGA_KEY_PASSWORD=$null }
+ if(!$password){
+   $secure=Read-Host 'Arcadian signing password' -AsSecureString
+   $password=([System.Net.NetworkCredential]::new('', $secure)).Password
+ }
+ $env:ARCADIAN_STORE_PASSWORD=$password
+ & "$tools/apksigner.bat" sign --ks $key --ks-key-alias duga --ks-pass env:ARCADIAN_STORE_PASSWORD --key-pass env:ARCADIAN_STORE_PASSWORD --out "$out/signed.apk" "$out/aligned.apk"; Check
+} finally { $env:ARCADIAN_STORE_PASSWORD=$null; $password=$null }
+$cert=& "$tools/apksigner.bat" verify --verbose --print-certs "$out/signed.apk"; Check
+$digests=@($cert | Select-String '^Signer #\d+ certificate SHA-256 digest: ')
+if($digests.Count -ne 1 -or $digests[0].Line -notmatch " $expected$"){throw 'Unexpected signing certificate'}
+$manifest=& "$tools/aapt.exe" dump badging "$out/signed.apk"; Check
+if(!$manifest[0].Contains("versionName='$version'")){throw 'Unexpected APK version'}
+$name="Arcadian-$version.apk"
+Copy-Item "$out/signed.apk" "build/$name" -Force
+$hash=(Get-FileHash "build/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  $name" | Set-Content build/SHA256SUMS.txt -Encoding ascii
+Write-Output "$name verified ($expected)"
