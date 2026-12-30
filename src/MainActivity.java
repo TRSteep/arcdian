@@ -1,4 +1,4 @@
-package org.trsteep.pogoda;
+package org.trsteep.arcadian;
 
 import android.app.Activity;
 import android.os.*;
@@ -85,7 +85,7 @@ public class MainActivity extends Activity implements LocationListener {
         c.setConnectTimeout(6000);
         c.setReadTimeout(9000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","Arcadian/"+version+" Android org.trsteep.pogoda");
+        c.setRequestProperty("User-Agent","Arcadian/"+version+" Android "+getPackageName());
         long deadline=SystemClock.elapsedRealtime()+18000;
         try{
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
