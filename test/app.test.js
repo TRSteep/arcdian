@@ -49,9 +49,13 @@ function start({locations=[city],quota=false,offline=false}={}){
   for(const f of ['core','locales','app'])vm.runInContext(fs.readFileSync('assets/'+f+'.js','utf8'),context)
   return {get,calls,context,storage,response}
 }
-test('permission denial never starts IP lookup',async()=>{
+test('empty list opens cities without requests and location is opt-in',async()=>{
   const {calls,get}=start({locations:[]})
   await tick()
+  assert.equal(get('#places').hidden,false)
+  assert.equal(get('#home').hidden,true)
+  assert.deepEqual(calls,[])
+  await get('#locate').onclick()
   assert.deepEqual(calls,['location'])
   await get('#byIp').onclick()
   assert.deepEqual(calls,['location','ip'])
@@ -138,4 +142,15 @@ test('hold and drag starts with the visible sorted order and saves manual order'
   context.frame()
   last.ontouchcancel()
   assert.deepEqual(list.children.map(r=>r.city.name),['B','A','Z'])
+})
+
+test('countdown text uses the selected language and duration units',()=>{
+  const {context,get}=start({locations:[]})
+  const label=(event,minutes)=>context.sunCountdown({event,minutes})
+  assert.equal(label('untilSet',125),'Sunset in 2 h 5 min')
+  assert.equal(label('untilRise',7),'Sunrise in 7 min')
+  get('#language').value='ru'
+  get('#language').onchange()
+  assert.equal(label('untilRise',125),'До восхода 2 ч 5 мин')
+  assert.equal(label('untilSet',1560),'До заката 1 д 2 ч')
 })

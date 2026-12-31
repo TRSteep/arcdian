@@ -265,3 +265,25 @@ test('all languages have complete translations',()=>{
     assert.equal(labels.compass.split(' ').length,8)
   }
 })
+
+test('solar countdown switches at dawn and dusk and uses the next local day',()=>{
+  const london={lat:51.51,lon:-.13}
+  const at=(d,h,m=0)=>solarDay(london,'Europe/London',Date.UTC(2026,11,d,h,m))
+  assert.deepEqual(at(28,7).countdown,{event:'untilRise',minutes:66})
+  assert.deepEqual(at(28,12).countdown,{event:'untilSet',minutes:238})
+  assert.equal(at(28,12,1).countdown.minutes,237)
+  const [h,m]=at(29,0).rise.split(':').map(Number)
+  assert.deepEqual(at(28,23,59).countdown,{event:'untilRise',minutes:1+h*60+m})
+  assert.equal(at(28,23,59).countdown.minutes,at(29,0).countdown.minutes+1)
+})
+test('solar countdown uses elapsed time on the spring clock change and handles polar seasons',()=>{
+  const london={lat:51.51,lon:-.13}
+  const midnight=solarDay(london,'Europe/London',Date.UTC(2026,2,29,0))
+  const [h,m]=midnight.rise.split(':').map(Number)
+  assert.equal(midnight.countdown.minutes,(h-1)*60+m)
+  for(const [month,event] of [[5,'untilSet'],[11,'untilRise']]){
+    const sun=solarDay({lat:69.65,lon:18.96},'Europe/Oslo',Date.UTC(2026,month,21,12))
+    assert.equal(sun.countdown.event,event)
+    assert.ok(sun.countdown.minutes>1440)
+  }
+})

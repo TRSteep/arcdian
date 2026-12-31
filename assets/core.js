@@ -157,7 +157,7 @@ function solarDay(city,zone,now){
   if(lastSun?.key===key)return lastSun.at(now)
   const [start,end]=bounds(date,zone)
   const horizon=-0.833
-  const ranges=[],blueRanges=[]
+  const ranges=[],blueRanges=[],events=[]
   let rise=null,set=null,previous=solarHeight(city,start)
   const startsInDay=previous>=horizon
   let gold=startsInDay&&previous<6?start:null
@@ -175,6 +175,7 @@ function solarDay(city,zone,now){
         if(level===-6)continue
       }
       if(level===horizon){
+        events.push({at,up})
         if(up)rise=at
         else set=at
       }
@@ -197,9 +198,30 @@ function solarDay(city,zone,now){
   if(rise!==null)daylight.push([project(rise),set>rise?project(set):midnightRight])
   const fixed={rise:clock(rise),set:clock(set),reversed:set!==null&&rise!==null&&set<rise,
     daylight,polar,heights,bands,blueBands}
+  // After the last crossing, continue in absolute time, even through polar seasons.
+  // Cache the result alongside the dial so minute updates never repeat the scan.
+  function followingEvent(){
+    let prev=solarHeight(city,end)
+    for(let t=end+step;t<=end+366*86400000;t+=step){
+      const height=solarHeight(city,t)
+      if((prev<horizon)!==(height<horizon)){
+        return {at:t-step+step*(horizon-prev)/(height-prev),up:height>prev}
+      }
+      prev=height
+    }
+    return null
+  }
+  let following
   lastSun={key,at(ms){
     const position=project(ms),altitude=solarHeight(city,ms)
-    return {...fixed,position,altitude,fraction:altitude>=horizon?position:null}
+    let next=events.find(e=>e.at>ms)
+    if(!next){
+      if(following===undefined)following=followingEvent()
+      next=following
+    }
+    const countdown=next?{event:next.up?'untilRise':'untilSet',
+      minutes:Math.max(1,Math.round(next.at/60000)-Math.floor(ms/60000))}:null
+    return {...fixed,countdown,position,altitude,fraction:altitude>=horizon?position:null}
   }}
   return lastSun.at(now)
 }

@@ -177,6 +177,14 @@ function solarArc(sun){
     </g>
   </g>`
 }
+function sunCountdown({event,minutes}){
+  const days=Math.floor(minutes/1440),hours=Math.floor(minutes/60)%24
+  const parts=[]
+  if(days)parts.push(days+' '+L.dayShort)
+  if(hours||days)parts.push(hours+' '+L.hourShort)
+  if(!days)parts.push(minutes%60+' '+L.minuteShort)
+  return L[event].replace('{time}',parts.join(' '))
+}
 function dial({today,h,t},sun){
   const [x,y]=arcPoint(t)
   return `<svg class="dial" viewBox="-53 -27 456 320">
@@ -193,7 +201,8 @@ function dial({today,h,t},sun){
   <text x="175" y="185" font-size="15" fill="#d7eafe">↓ ${deg(today.complete?today.min:null)}　 ↑ ${deg(today.complete?today.max:null)}</text>
   <text x="175" y="218" font-size="18" font-weight="500">${condition(h.code)}</text>
   <text x="175" y="245" fill="#d7eafe" font-size="14">${L.sunHeight} ${sun.altitude.toLocaleString(lang,{maximumFractionDigits:1})}°</text>
-  ${sun.polar?`<text x="175" y="269" fill="#ffbc66" font-size="13">${L[sun.polar]}</text>`:''}</g></svg>`
+  ${sun.countdown?`<text x="175" y="266" fill="#ffcd76" font-size="14" font-weight="500">${esc(sunCountdown(sun.countdown))}</text>`:''}
+  ${sun.polar?`<text x="175" y="286" fill="#d7eafe" font-size="13">${L[sun.polar]}</text>`:''}</g></svg>`
 }
 function chart({today,h}){
   const x=i=>i*55+28, w=today.hours.length*55, y=t=>67-33*(t-today.min)/Math.max(1,today.max-today.min)
@@ -753,8 +762,5 @@ async function locate(byIp=false){
 $('#locate').onclick=()=>locate()
 $('#byIp').onclick=()=>locate(true)
 if(city)select(city)
-else{
-  places()
-  if(!getStored('asked')){store('asked','yes');locate()}
-}
+else places()
 setInterval(()=>{if(!document.hidden)refresh()},60000)
