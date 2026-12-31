@@ -6,13 +6,34 @@ const city={name:'City',lat:1,lon:1,labels:{en:{name:'City'}}}
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 function start({locations=[city],quota=false,offline=false}={}){
   const nodes={},calls=[]
-  function node(){return {firstChild:{append(){}},append(){},add(){},replaceChildren(){},setAttribute(){}}}
+  function node(){
+    return {
+      children:[],style:{},firstChild:{style:{},append(){}},
+      classList:{add(){},remove(){}},offsetHeight:80,
+      append(child){this.lastChild=child},
+      add(){},setAttribute(){},
+      replaceChildren(...rows){this.children=rows;rows.forEach(row=>row.parentNode=this)},
+      insertBefore(item,before){
+        this.children.splice(this.children.indexOf(item),1)
+        this.children.splice(before?this.children.indexOf(before):this.children.length,0,item)
+      },
+      get nextElementSibling(){return this.parentNode.children[this.index+1]},
+      get previousElementSibling(){return this.parentNode.children[this.index-1]},
+      get index(){return this.parentNode.children.indexOf(this)},
+      getBoundingClientRect(){
+        if(!this.parentNode)return {top:100,bottom:100+80*this.children.length}
+        const shift=parseFloat(this.style.transform?.slice(11))||0
+        const top=100+80*this.index+shift
+        return {top,bottom:top+80}
+      }
+    }
+  }
   const get=q=>nodes[q]??=node()
   const storage={cities:JSON.stringify(locations),[id]:'{',selected:'{',
     getItem(k){return this[k]},setItem(k,v){if(quota)throw Error('quota');this[k]=v}}
   const response={count:144,offline}
   const context={document:{documentElement:{},querySelector:get,createElement:node,getElementById:get},
-    window:{scrollTo(){}},Option:class{},navigator:{language:'en'},localStorage:storage,
+    window:{scrollTo(){},innerHeight:600},requestAnimationFrame(fn){context.frame=fn},cancelAnimationFrame(){},Option:class{},navigator:{language:'en'},localStorage:storage,
     setInterval(){},setTimeout,clearTimeout,Android:{
       locate(n){calls.push('location');context.receive(n,'')},
       query(n,type){
@@ -67,4 +88,54 @@ test('offline retries back off and manual retry recovers',async()=>{
   response.offline=false
   await context.refresh(true)
   assert.match(get('#home').innerHTML,/Overcast/)
+})
+
+function touch(x,y){
+  return {touches:[{clientX:x,clientY:y}],preventDefault(){this.blocked=true}}
+}
+const savedCities=['Z','B','A'].map((name,i)=>({lat:i+1,lon:1,name,labels:{en:{name}}}))
+test('swipe reveals delete without removing, vertical scrolling stays native',async()=>{
+  const {context,get,storage}=start({locations:savedCities})
+  await tick()
+  context.places()
+  const row=get('#saved').children[0],b=row.firstChild
+  b.ontouchstart(touch(150,140))
+  const scroll=touch(146,180)
+  b.ontouchmove(scroll)
+  assert.ok(!scroll.blocked)
+  b.ontouchstart(touch(150,140))
+  b.ontouchmove(touch(65,142))
+  const end=touch()
+  b.ontouchend(end)
+  assert.ok(end.blocked)
+  assert.equal(vm.runInContext('openedRow',context),row)
+  assert.equal(JSON.parse(storage.cities).length,3)
+  row.lastChild.onclick()
+  assert.deepEqual(JSON.parse(storage.cities).map(c=>c.name),['B','A'])
+  assert.equal(JSON.parse(storage.selected),'2.000,1.000')
+})
+test('hold and drag starts with the visible sorted order and saves manual order',async()=>{
+  const {context,get,storage}=start({locations:savedCities})
+  await tick()
+  context.places()
+  context.changeOrder('byCity')
+  let hold
+  context.setTimeout=fn=>{hold=fn}
+  const list=get('#saved'),b=list.children[0].firstChild
+  assert.deepEqual(list.children.map(r=>r.city.name),['A','B','Z'])
+  b.ontouchstart(touch(150,140))
+  hold()
+  context.drawSaved()
+  b.ontouchmove(touch(150,225))
+  context.frame()
+  b.ontouchend(touch())
+  assert.equal(storage.cityOrder,'manual')
+  assert.deepEqual(JSON.parse(storage.cities).map(c=>c.name),['B','A','Z'])
+  const last=list.children[2].firstChild
+  last.ontouchstart(touch(150,300))
+  hold()
+  last.ontouchmove(touch(150,140))
+  context.frame()
+  last.ontouchcancel()
+  assert.deepEqual(list.children.map(r=>r.city.name),['B','A','Z'])
 })

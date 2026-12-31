@@ -22,7 +22,7 @@ let L=locales[lang]
 const picker=$('#language')
 const sortModes=['manual','timezone','byCity','byCountry']
 let sortMode=sortModes.includes(getStored('cityOrder'))?getStored('cityOrder'):'manual'
-let moving=false
+let gesture=null,openedRow=null,redrawPending=false
 for(const [code,labels] of Object.entries(locales))picker.add(new Option(labels.language,code))
 function translate(){
   document.documentElement.lang=lang
@@ -31,9 +31,10 @@ function translate(){
   $('h1').textContent=L.cities
   $('input').placeholder=L.find
   $('input').setAttribute('aria-label',L.find)
-  $('form button').textContent=L.search
-  $('#locate').textContent='◎　'+L.locate
-  $('#byIp').textContent=L.useIp
+  for(const [id,label] of [['#search',L.search],['#locate',L.locate],['#byIp',L.useIp]]){
+    $(id).setAttribute('aria-label',label)
+    $(id).title=label
+  }
   $('#privacy').textContent=L.privacy
   $('#sort').setAttribute('aria-label',L.sort)
   $('#sort').replaceChildren(...sortModes.map(mode=>new Option(L[mode],mode)))
@@ -295,7 +296,7 @@ const translating=new Set()
 let redrawTimer
 function scheduleList(){
   clearTimeout(redrawTimer)
-  redrawTimer=setTimeout(()=>{if(!$('#places').hidden&&!moving)drawSaved()},100)
+  redrawTimer=setTimeout(()=>{if(!$('#places').hidden)drawSaved()},100)
 }
 const translations=[]
 let activeTranslations=0
@@ -478,7 +479,8 @@ async function fetchCity(c,force){
   }
 }
 function select(c){
-  moving=false
+  finishGesture(true)
+  closeTrash()
   locationToken++;searchToken++
   if(!cities.some(v=>key(v)===key(c)))cities.push(c)
   else cities=cities.map(v=>key(v)===key(c)?c:v)
@@ -489,33 +491,131 @@ function select(c){
   window.scrollTo(0,0);refresh()
   localize(c)
 }
+const trashWidth=68
+function closeTrash(){
+  if(!openedRow)return
+  openedRow.classList.remove('open')
+  openedRow=null
+  if(redrawPending)scheduleList()
+}
+function openTrash(box){
+  closeTrash()
+  openedRow=box
+  box.classList.add('open')
+}
+function dragFrame(){
+  const g=gesture
+  if(!g?.drag)return
+  const {box,y,offset}=g
+  const edge=64
+  const speed=Math.min(14,Math.max(-14,(y<edge?y-edge:Math.max(0,y-window.innerHeight+edge))*.25))
+  if(speed)window.scrollBy(0,speed)
+  const list=box.parentNode
+  const bounds=list.getBoundingClientRect()
+  const top=Math.max(bounds.top,Math.min(bounds.bottom-box.offsetHeight,y-offset))
+  const bottom=top+box.offsetHeight
+  // Move neighbours so the touched element stays attached throughout the gesture.
+  let next
+  while((next=box.nextElementSibling)&&bottom>next.getBoundingClientRect().top+next.offsetHeight/2){
+    list.insertBefore(next,box)
+  }
+  let prev
+  while((prev=box.previousElementSibling)&&top<prev.getBoundingClientRect().bottom-prev.offsetHeight/2){
+    list.insertBefore(prev,box.nextElementSibling)
+  }
+  g.shift+=top-box.getBoundingClientRect().top
+  box.style.transform='translateY('+g.shift+'px)'
+  g.frame=requestAnimationFrame(dragFrame)
+}
+function finishGesture(cancel){
+  const g=gesture
+  if(!g)return
+  gesture=null
+  clearTimeout(g.timer)
+  const box=g.box
+  if(g.drag){
+    cancelAnimationFrame(g.frame)
+    box.classList.remove('dragging')
+    box.style.transform=''
+    if(!cancel){
+      cities=Array.from($('#saved').children,item=>item.city)
+      save()
+      changeOrder('manual')
+    }else drawSaved()
+  }else if(g.swipe){
+    box.classList.remove('swiping')
+    box.firstChild.style.opacity=''
+    box.lastChild.style.transform=''
+    if(!cancel&&g.distance>=trashWidth/2)openTrash(box)
+    else closeTrash()
+  }
+  if(redrawPending&&!openedRow)scheduleList()
+}
+function bindCity(box,c){
+  const button=box.firstChild
+  box.city=c
+  button.oncontextmenu=e=>e.preventDefault()
+  button.ontouchstart=e=>{
+    if(gesture||e.touches.length!==1){finishGesture(true);return}
+    if(openedRow!==box)closeTrash()
+    const {clientX:x,clientY:y}=e.touches[0]
+    const g=gesture={box,x,y,startY:y,shift:0,initial:openedRow?trashWidth:0}
+    if(cities.length<2)return
+    g.timer=setTimeout(()=>{
+      closeTrash()
+      g.drag=true
+      g.offset=g.y-box.getBoundingClientRect().top
+      box.classList.add('dragging')
+      dragFrame()
+    },380)
+  }
+  // WebView must allow normal scrolling until a swipe or a hold wins.
+  button.ontouchmove=e=>{
+    const g=gesture
+    if(!g||g.box!==box)return
+    if(e.touches.length!==1)return finishGesture(true)
+    const {clientX,clientY}=e.touches[0]
+    g.y=clientY
+    if(g.drag){e.preventDefault();return}
+    const dx=clientX-g.x,dy=clientY-g.startY
+    if(!g.swipe){
+      if(Math.hypot(dx,dy)<8)return
+      clearTimeout(g.timer)
+      if(Math.abs(dy)>=Math.abs(dx))return finishGesture(true)
+      g.swipe=true
+      box.classList.add('swiping')
+    }
+    e.preventDefault()
+    g.distance=Math.max(0,Math.min(trashWidth,g.initial-dx))
+    button.style.opacity=String(1-g.distance/trashWidth*.18)
+    box.lastChild.style.transform='translateX('+(trashWidth-g.distance)+'px)'
+  }
+  button.ontouchend=e=>{
+    if(gesture?.box!==box)return
+    if(gesture.drag||gesture.swipe)e.preventDefault()
+    finishGesture(false)
+  }
+  button.ontouchcancel=()=>finishGesture(true)
+  button.onclick=()=>openedRow===box?closeTrash():select(c)
+  button.onkeydown=e=>{
+    if(e.key==='Delete'){e.preventDefault();openTrash(box);box.lastChild.focus()}
+    if(!e.altKey||!['ArrowDown','ArrowUp'].includes(e.key))return
+    e.preventDefault()
+    const rows=Array.from($('#saved').children)
+    const from=rows.indexOf(box),to=from+(e.key==='ArrowDown'?1:-1)
+    if(!rows[to])return
+    rows.splice(from,1);rows.splice(to,0,box)
+    cities=rows.map(item=>item.city)
+    save();changeOrder('manual')
+    $('#saved').children[to].firstChild.focus()
+  }
+}
 function row(c,remove,clock){
   const box=document.createElement('div')
   box.className='place'+(city&&key(city)===key(c)?' active':'')
   box.innerHTML=`<button>${cityCaption(c)}</button>`
   box.firstChild.onclick=()=>select(c)
   if(remove){
-    if(moving){
-      const index=cities.indexOf(c)
-      box.firstChild.disabled=true
-      for(const delta of [-1,1]){
-        const target=index+delta
-        const button=document.createElement('button')
-        button.className='move'
-        button.disabled=target<0||target>=cities.length
-        button.textContent=delta<0?'↑':'↓'
-        button.setAttribute('aria-label',(delta<0?L.up:L.down)+' '+labelFor(c))
-        button.onclick=()=>{
-          cities.splice(index,1)
-          cities.splice(target,0,c)
-          save()
-          drawSaved()
-          $('#saved').children[target].scrollIntoView({block:'nearest'})
-        }
-        box.append(button)
-      }
-      return box
-    }
     const tile=document.createElement('span')
     tile.id='wx-'+key(c)
     tile.className='weather'
@@ -523,23 +623,31 @@ function row(c,remove,clock){
     box.firstChild.innerHTML=`<span><span id="label-${key(c)}">${box.firstChild.innerHTML}</span>${local}<small id="status-${key(c)}" class="sync"></small></span>`
     box.firstChild.append(tile)
     const b=document.createElement('button')
-    b.textContent='×';b.setAttribute('aria-label',L.remove+' '+labelFor(c))
+    b.className='trash'
+    b.innerHTML=lineIcon('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7')
+    b.setAttribute('aria-label',L.remove+' '+labelFor(c))
+    b.onfocus=()=>{if(openedRow!==box)openTrash(box)}
     b.onclick=()=>{
-      if(b.textContent==='×'){b.textContent=L.confirm;b.style.fontSize='14px';return}
+      if(openedRow!==box)return openTrash(box)
+      closeTrash()
       cities=cities.filter(v=>key(v)!==key(c))
       volatile.delete(key(c));retries.delete(key(c));errors.delete(key(c))
       try{localStorage.removeItem(key(c))}catch{}
       if(city&&key(city)===key(c))city=cities[0]
-      save();places()
+      save()
+      $('#return').hidden=!city
+      drawSaved()
     }
     box.append(b)
+    bindCity(box,c)
   }
   return box
 }
 function drawSaved(){
-  $('#ordering').hidden=cities.length<2
-  $('#reorder').textContent=moving?L.done:L.reorder
-  $('#reorder').setAttribute('aria-pressed',String(moving))
+  if(gesture||openedRow){redrawPending=true;return}
+  redrawPending=false
+  $('#privacy').hidden=!!cities.length
+  $('#reorder').className=sortMode==='manual'?'':'sorted'
   $('#sort').value=sortMode
   const now=Date.now()
   const entries=cities.map(c=>({
@@ -549,16 +657,19 @@ function drawSaved(){
   const list=orderedCities(entries,sortMode,lang)
   $('#saved').replaceChildren(...list.map(({c,clock})=>row(c,true,clock)))
   if(!cities.length)$('#saved').textContent=L.choose
-  if(!moving)cities.forEach(c=>updateView(key(c)))
+  cities.forEach(c=>updateView(key(c)))
 }
-function changeOrder(mode,edit){
+function changeOrder(mode){
+  closeTrash()
   sortMode=mode
   store('cityOrder',mode)
-  moving=edit
   drawSaved()
 }
-$('#sort').onchange=()=>changeOrder($('#sort').value,false)
-$('#reorder').onclick=()=>changeOrder('manual',!moving)
+$('#sort').onchange=()=>changeOrder($('#sort').value)
+document.onpointerdown=e=>{
+  if(openedRow&&!openedRow.contains(e.target))closeTrash()
+}
+window.onblur=()=>finishGesture(true)
 function places(){
   $('#home').hidden=true;$('#places').hidden=false;$('#return').hidden=!city
   if(sortMode!=='timezone')drawSaved()
@@ -567,7 +678,8 @@ function places(){
   window.scrollTo(0,0)
 }
 function back(){
-  if(moving)changeOrder('manual',false)
+  if(gesture)finishGesture(true)
+  else if(openedRow)closeTrash()
   else if(!$('#places').hidden&&city)select(city)
   else Android.exit()
 }
